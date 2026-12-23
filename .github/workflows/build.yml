@@ -2,7 +2,7 @@ name: Build Android APK
 
 on:
   push:
-    branches: [ main, master ]
+    branches: [ main, master, "fix/**" ]
   workflow_dispatch:
 
 jobs:
@@ -13,24 +13,14 @@ jobs:
       - name: Code auschecken
         uses: actions/checkout@v4
 
-      - name: ☕ JDK 17 installieren
+      - name: JDK 17 installieren
         uses: actions/setup-java@v4
         with:
-          distribution: 'temurin'
+          distribution: temurin
           java-version: '17'
 
       - name: Android SDK einrichten
         uses: android-actions/setup-android@v4
-
-      - name: Keystore dekodieren
-        run: echo "${{ secrets.KEYSTORE_B64 }}" | base64 --decode > ${{ github.workspace }}/release.keystore
-
-      - name: key.properties erstellen
-        run: |
-          echo "storeFile=${{ github.workspace }}/release.keystore" > ${{ github.workspace }}/key.properties
-          echo "storePassword=${{ secrets.KEYSTORE_PASSWORD }}" >> ${{ github.workspace }}/key.properties
-          echo "keyAlias=${{ secrets.KEY_ALIAS }}" >> ${{ github.workspace }}/key.properties
-          echo "keyPassword=${{ secrets.KEY_PASSWORD }}" >> ${{ github.workspace }}/key.properties
 
       - name: Gradle ausführbar machen
         run: chmod +x gradlew
@@ -38,11 +28,12 @@ jobs:
       - name: Gradle-Cache einrichten
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Release APK bauen
-        run: ./gradlew assembleRelease
+      - name: Debug APK bauen
+        run: ./gradlew assembleDebug
 
-      - name: Release APK hochladen
+      - name: Debug APK hochladen
         uses: actions/upload-artifact@v4
         with:
-          name: LidlRefill-Release
-          path: app/build/outputs/apk/release/*.apk
+          name: LidlRefill-Debug
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
