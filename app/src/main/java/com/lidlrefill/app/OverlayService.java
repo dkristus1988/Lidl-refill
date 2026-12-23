@@ -160,32 +160,23 @@ public class OverlayService extends AccessibilityService {
     private static final long WAIT_AFTER_SWIPE_MIN = 8000;
     private static final long WAIT_AFTER_SWIPE_MAX = 14000;
 
-    // NACH REFILL: 20-35 Sekunden warten (menschlich, mindestens 20 Sekunden)
     private static final long WAIT_AFTER_REFILL_MIN = 20 * 1000; // 20 Sekunden
     private static final long WAIT_AFTER_REFILL_MAX = 35 * 1000; // 35 Sekunden
 
-    // NACH REFILL (LANGE WARTE): jetzt 3-5 Minuten (statt 15-20 Minuten)
     private static final long WAIT_AFTER_REFILL_LONG_MIN = 3 * 60 * 1000; // 3 Minuten
     private static final long WAIT_AFTER_REFILL_LONG_MAX = 5 * 60 * 1000; // 5 Minuten
 
-    // ZWISCHEN SWIPE UND OCR: 10-15 Sekunden warten
     private static final long WAIT_BETWEEN_SWIPE_AND_OCR_MIN = 10 * 1000; // 10 Sekunden
     private static final long WAIT_BETWEEN_SWIPE_AND_OCR_MAX = 15 * 1000; // 15 Sekunden
 
-    // NACH SCREENSHOT: 5-10 Sekunden warten (auf Screenshot-Datei)
     private static final long WAIT_AFTER_SCREENSHOT_MIN = 5 * 1000; // 5 Sekunden
     private static final long WAIT_AFTER_SCREENSHOT_MAX = 10 * 1000; // 10 Sekunden
 
-    // Max Wartezeit bei niedrigem Volumen
     private static final long MAX_WAIT_LOW_VOLUME = 30 * 60 * 1000; // 30 Minuten
 
-    // ============ REFILL-SCHWELLWERT: 0,30 GB ============
     private static final double REFILL_THRESHOLD = 0.30;
+    private static final double MIN_CONSUMPTION_RATE = 0.04;
 
-    // ============ MINDEST-VERBRAUCHSRATE (Streaming) ============
-    private static final double MIN_CONSUMPTION_RATE = 0.04; // 0,04 GB/Min (Streaming)
-
-    // ============ CONSUMPTION OPTIONS ============
     private static final String[] CONSUMPTION_LABELS = {
             " Surfen (18-22 Min)",
             " FullHD (11-14 Min)",
@@ -194,7 +185,6 @@ public class OverlayService extends AccessibilityService {
     };
     private int currentModeIndex = 0;
 
-    // ============ PHASES ============
     private enum Phase { IDLE, SWIPE, WAIT_AFTER_SWIPE, OCR, WAIT_AFTER_OCR, REFILL, WAIT_AFTER_REFILL }
     private Phase currentPhase = Phase.IDLE;
 
@@ -202,10 +192,25 @@ public class OverlayService extends AccessibilityService {
     public void onCreate() {
         super.onCreate();
         Log.d(TAG, "onCreate - Service wird initialisiert");
+        initializeResources();
+        createOverlay();
+        createVisualHelpers();
+        updateStatus("● Bereit");
+        updateCountdown("⏱ Warte: --:--");
+        updateCycle();
+        updateOcrResult(" OCR: --");
+        updateRate();
+    }
 
+    private void initializeResources() {
         prefs = PreferenceManager.getDefaultSharedPreferences(this);
-
-        WindowManager wm = (WindowManager) getSystemService(WINDOW_SERVICE);
+        windowManager = (WindowManager) getSystemService(WINDOW_SERVICE);
+        if (windowManager == null) {
+            Log.e(TAG, "WindowManager ist null – Dienst kann nicht starten");
+            stopSelf();
+            return;
+        }
+        WindowManager wm = windowManager;
         Display display = wm.getDefaultDisplay();
         Point size = new Point();
         display.getSize(size);
@@ -236,15 +241,6 @@ public class OverlayService extends AccessibilityService {
                 break;
             }
         }
-
-        createOverlay();
-        createVisualHelpers();
-
-        updateStatus("● Bereit");
-        updateCountdown("⏱ Warte: --:--");
-        updateCycle();
-        updateOcrResult(" OCR: --");
-        updateRate();
     }
 
     // ============ CROP ============
@@ -285,7 +281,9 @@ public class OverlayService extends AccessibilityService {
     public void onServiceConnected() {
         super.onServiceConnected();
         Log.d(TAG, "onServiceConnected - Accessibility verbunden");
-
+        if (windowManager == null) {
+            initializeResources();
+        }
         AccessibilityServiceInfo info = new AccessibilityServiceInfo();
         info.flags = AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
                 | AccessibilityServiceInfo.FLAG_REQUEST_TOUCH_EXPLORATION_MODE;
@@ -294,9 +292,18 @@ public class OverlayService extends AccessibilityService {
         info.packageNames = null;
         setServiceInfo(info);
 
+        if (floatingView == null) {
+            createOverlay();
+        }
         isScreenshotReady = true;
+        isRunning = true;
         updateStatus("✅ Screenshot bereit");
         Toast.makeText(this, "✅ Native Screenshot aktiv!", Toast.LENGTH_SHORT).show();
+    }
+
+    @Override
+    public boolean onUnbind(Intent intent) {
+        return true;
     }
 
     // ============ CROP-MODUS ============
@@ -344,7 +351,6 @@ public class OverlayService extends AccessibilityService {
         cropAutoCloseHandler.postDelayed(cropAutoCloseRunnable, 3000);
     }
 
-    // ===== SEPARATER FRAME VIEW =====
     private void showCropFrame(float left, float top, float right, float bottom) {
         if (cropFrameView != null && cropFrameVisible) {
             WindowManager.LayoutParams params = (WindowManager.LayoutParams) cropFrameView.getLayoutParams();
@@ -551,7 +557,6 @@ public class OverlayService extends AccessibilityService {
         isProcessing = true;
         screenshotTime = System.currentTimeMillis();
 
-        // STEP 1: Screenshot auslösen
         updateStatus(" Schritt 1/5: Screenshot wird ausgelöst...");
         updateOcrResult(" Screenshot...");
         Log.d(TAG, " Schritt 1/5: Screenshot wird ausgelöst");
@@ -559,7 +564,6 @@ public class OverlayService extends AccessibilityService {
         performGlobalAction(GLOBAL_ACTION_TAKE_SCREENSHOT);
         Log.d(TAG, "✅ Native Screenshot wurde ausgelöst");
 
-        // STEP 2: Warten auf Screenshot
         long waitTime = WAIT_AFTER_SCREENSHOT_MIN
                 + (long)(random.nextDouble() * (WAIT_AFTER_SCREENSHOT_MAX - WAIT_AFTER_SCREENSHOT_MIN));
         updateStatus(" Schritt 2/5: Warte auf Screenshot (" + (waitTime/1000) + "s)...");
@@ -587,7 +591,6 @@ public class OverlayService extends AccessibilityService {
         Log.d(TAG, " Suche Screenshot (Versuch " + attempt + "/20)");
         updateStatus(" Schritt 3/5: Suche Screenshot (" + attempt + "/20)...");
 
-        // Neueste Screenshot-Datei finden
         File latestFile = null;
         long latestTime = 0;
         for (File folder : screenshotFolders) {
@@ -604,7 +607,6 @@ public class OverlayService extends AccessibilityService {
         }
 
         if (latestFile == null) {
-            // Nach 1 Sekunde erneut versuchen
             startCountdownThread(1000, () -> {
                 if (isProcessing) {
                     findScreenshotInAllFolders(attempt + 1);
@@ -619,7 +621,6 @@ public class OverlayService extends AccessibilityService {
         updateStatus(" Schritt 3/5: Screenshot gefunden (" + waitTime + "s) ✅");
         Toast.makeText(this, " Screenshot gefunden nach " + waitTime + "s", Toast.LENGTH_SHORT).show();
 
-        // STEP 4: Screenshot laden und Crop-Bereich ausschneiden
         updateStatus(" Schritt 4/5: Lade Screenshot & Crop-Bereich...");
         Log.d(TAG, " Schritt 4/5: Lade Screenshot & Crop-Bereich");
         Bitmap fullBitmap = BitmapFactory.decodeFile(latestFile.getAbsolutePath());
@@ -642,7 +643,6 @@ public class OverlayService extends AccessibilityService {
             return;
         }
 
-        // STEP 5: OCR ausführen
         updateStatus(" Schritt 5/5: OCR wird ausgeführt...");
         Log.d(TAG, " Schritt 5/5: OCR wird ausgeführt");
         Toast.makeText(this, " OCR wird ausgeführt...", Toast.LENGTH_SHORT).show();
@@ -703,7 +703,6 @@ public class OverlayService extends AccessibilityService {
                     String volume = extractVolumeImproved(resultText);
                     isProcessing = false;
 
-                    // Screenshot-Datei löschen
                     if (lastScreenshotFile != null && lastScreenshotFile.exists()) {
                         lastScreenshotFile.delete();
                         lastScreenshotFile = null;
@@ -718,7 +717,6 @@ public class OverlayService extends AccessibilityService {
                         updateStatus("✅ OCR: " + volume + " GB");
                         Toast.makeText(OverlayService.this, "✅ OCR: " + volume + " GB", Toast.LENGTH_LONG).show();
 
-                        // Wenn Auto-Modus läuft, Volume-Check ausführen
                         if (isAutoRefillSelected || isAutoRefillMode) {
                             handleVolumeCheck(currentVolume);
                         }
@@ -756,7 +754,6 @@ public class OverlayService extends AccessibilityService {
     private void updateConsumptionHistory(double currentVolume) {
         long currentTime = System.currentTimeMillis();
 
-        // Prüfen ob gerade refillt wurde (Volumen-Sprung nach oben)
         if (volumeHistory.size() > 0) {
             double lastVolume = volumeHistory.get(volumeHistory.size() - 1);
             if (currentVolume > lastVolume + 0.5) {
@@ -828,7 +825,6 @@ public class OverlayService extends AccessibilityService {
             return getHumanFallbackWaitTime();
         }
 
-        // Begrenzung auf einen sinnvollen Rahmen (3 bis 5 Minuten)
         waitMinutes = Math.max(3, Math.min(5, waitMinutes));
 
         long waitMs = (long)(waitMinutes * 60 * 1000);
@@ -837,15 +833,14 @@ public class OverlayService extends AccessibilityService {
     }
 
     private long getHumanFallbackWaitTime() {
-        long min = WAIT_AFTER_REFILL_LONG_MIN; // 3 Minuten
-        long max = WAIT_AFTER_REFILL_LONG_MAX; // 5 Minuten
+        long min = WAIT_AFTER_REFILL_LONG_MIN;
+        long max = WAIT_AFTER_REFILL_LONG_MAX;
         long waitMs = min + (long)(random.nextDouble() * (max - min));
         Log.d(TAG, "Menschlicher Fallback: " + (waitMs / 60000) + " Min (" + waitMs + " ms)");
         return waitMs;
     }
 
     // ============ STEUERUNGS-METHODEN ============
-
     private void handleVolumeCheck(double currentVolume) {
         if (currentVolume <= REFILL_THRESHOLD) {
             Log.d(TAG, "Volumen " + currentVolume + " GB <= Schwelle " + REFILL_THRESHOLD + " GB -> Refill");
@@ -862,7 +857,6 @@ public class OverlayService extends AccessibilityService {
 
     private void performRefill() {
         Log.d(TAG, "Refill wird ausgeführt...");
-        // TODO: Tatsächlichen Klick auf den Refill-Button implementieren
         refillState = RefillState.AFTER_REFILL_WAIT;
         long waitTime = WAIT_AFTER_REFILL_MIN
                 + (long)(random.nextDouble() * (WAIT_AFTER_REFILL_MAX - WAIT_AFTER_REFILL_MIN));
