@@ -2,7 +2,6 @@ plugins {
     id 'com.android.application'
 }
 
-// Lädt die Signatur-Einstellungen aus key.properties (im Projekt-Root)
 def keystoreProperties = new Properties()
 def keystorePropertiesFile = rootProject.file("key.properties")
 if (keystorePropertiesFile.exists()) {
@@ -45,7 +44,7 @@ android {
             debuggable true
         }
     }
-    
+
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
@@ -56,7 +55,5 @@ dependencies {
     implementation 'androidx.appcompat:appcompat:1.6.1'
     implementation 'com.google.android.material:material:1.10.0'
     implementation 'androidx.constraintlayout:constraintlayout:2.1.4'
-    
-    // Google ML Kit OCR
     implementation 'com.google.android.gms:play-services-mlkit-text-recognition:19.0.0'
 }
