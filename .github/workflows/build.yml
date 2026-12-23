@@ -1,15 +1,14 @@
-name: Build APK
+name: Build Android APK
 
 on:
   push:
-    branches: [ main, master ]
-  pull_request:
     branches: [ main, master ]
   workflow_dispatch:
 
 jobs:
   build:
     runs-on: ubuntu-latest
+
     steps:
       - name: Code auschecken
         uses: actions/checkout@v4
@@ -17,16 +16,16 @@ jobs:
       - name: ☕ JDK 17 installieren
         uses: actions/setup-java@v4
         with:
-          java-version: '17'
           distribution: 'temurin'
+          java-version: '17'
 
       - name: Android SDK einrichten
         uses: android-actions/setup-android@v4
 
-      - name: Decode Keystore
+      - name: Keystore dekodieren
         run: echo "${{ secrets.KEYSTORE_B64 }}" | base64 --decode > ${{ github.workspace }}/release.keystore
 
-      - name: Create key.properties
+      - name: key.properties erstellen
         run: |
           echo "storeFile=${{ github.workspace }}/release.keystore" > ${{ github.workspace }}/key.properties
           echo "storePassword=${{ secrets.KEYSTORE_PASSWORD }}" >> ${{ github.workspace }}/key.properties
@@ -36,17 +35,11 @@ jobs:
       - name: Gradle ausführbar machen
         run: chmod +x gradlew
 
-      - name: Debug APK bauen
-        run: ./gradlew assembleDebug
+      - name: Gradle-Cache einrichten
+        uses: gradle/actions/setup-gradle@v4
 
       - name: Release APK bauen
         run: ./gradlew assembleRelease
-
-      - name: Debug APK hochladen
-        uses: actions/upload-artifact@v4
-        with:
-          name: LidlRefill-Debug
-          path: app/build/outputs/apk/debug/*.apk
 
       - name: Release APK hochladen
         uses: actions/upload-artifact@v4
