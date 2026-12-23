@@ -198,6 +198,20 @@ public class OverlayService extends AccessibilityService {
     }
 
     @Override
+    public void onAccessibilityEvent(AccessibilityEvent event) {
+        // Accessibility events are observed only to track the active app.
+        // No action is triggered from an event alone.
+    }
+
+    @Override
+    public void onInterrupt() {
+        isRunning = false;
+        isAutoRefillMode = false;
+        handler.removeCallbacksAndMessages(null);
+        updateStatus("⏸ Dienst unterbrochen");
+    }
+
+    @Override
     public boolean onUnbind(Intent intent) {
         handler.removeCallbacksAndMessages(null);
         cropAutoCloseHandler.removeCallbacksAndMessages(null);
@@ -437,11 +451,11 @@ public class OverlayService extends AccessibilityService {
                             handleVolumeCheck(currentVolume);
                         }
                     } else {
-                        lastDetectedVolume = 0.0;
-                        updateOcrResult(" Kein GB-Wert");
-                        if (isAutoRefillSelected || isAutoRefillMode) {
-                            startCountdownThread(1000, () -> performRefill());
-                        }
+                        // Fail closed: an unreadable or missing GB value must never
+                        // be interpreted as zero and must never trigger a refill.
+                        lastDetectedVolume = Double.NaN;
+                        updateOcrResult(" Kein GB-Wert – keine Aktion");
+                        updateStatus("⚠️ OCR unklar – bitte Bereich prüfen");
                     }
 
                     scaledBitmap.recycle();
