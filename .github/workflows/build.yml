@@ -22,7 +22,7 @@ jobs:
         distribution: 'temurin'
         
     - name: 📱 Android SDK einrichten
-      uses: android-actions/setup-android@v3
+      uses: android-actions/setup-android@v4
       
     - name: 🔧 Gradle ausführbar machen
       run: chmod +x gradlew
