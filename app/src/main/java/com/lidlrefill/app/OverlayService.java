@@ -920,7 +920,7 @@ public class OverlayService extends AccessibilityService {
     private void createOverlay() {
         // Overlay-Erstellung (in der Originaldatei vorhanden)
     }
-
+    
     private void createVisualHelpers() {
         // Visuelle Helfer (in der Originaldatei vorhanden)
     }
