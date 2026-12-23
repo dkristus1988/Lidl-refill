@@ -1,46 +1,55 @@
-name: Build APK
+name: Build Android APK
 
 on:
   push:
-    branches: [ main, master ]
-  pull_request:
-    branches: [ main, master ]
+    branches: [ main ]
   workflow_dispatch:
 
 jobs:
   build:
     runs-on: ubuntu-latest
-    
+
     steps:
-    - name: 📥 Code auschecken
-      uses: actions/checkout@v4
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v4
+
+      - name: Decode Keystore
+        run: |
+          echo "${{ secrets.KEYSTORE_B64 }}" | base64 --decode > ${{ github.workspace }}/release.keystore
+
+      - name: Create key.properties
+        run: |
+          echo "storeFile=${{ github.workspace }}/release.keystore" > ${{ github.workspace }}/key.properties
+          echo "storePassword=${{ secrets.KEYSTORE_PASSWORD }}" >> ${{ github.workspace }}/key.properties
+          echo "keyAlias=${{ secrets.KEY_ALIAS }}" >> ${{ github.workspace }}/key.properties
+          echo "keyPassword=${{ secrets.KEY_PASSWORD }}" >> ${{ github.workspace }}/key.properties
+
+      - name: Grant execute permission for gradlew
+        run: chmod +x gradlew
+
+      - name: 🔨 Debug APK bauen
+        run: ./gradlew assembleDebug
       
-    - name: ☕ JDK 17 installieren
-      uses: actions/setup-java@v4
-      with:
-        java-version: '17'
-        distribution: 'temurin'
+      - name: 🔨 Release APK bauen
+        run: ./gradlew assembleRelease
+      
+      - name: 📤 Debug APK hochladen
+        uses: actions/upload-artifact@v4
+        with:
+          name: LidlRefill-Debug
+          path: app/build/outputs/apk/debug/*.apk
         
-    - name: 📱 Android SDK einrichten
-      uses: android-actions/setup-android@v4
-      
-    - name: 🔧 Gradle ausführbar machen
-      run: chmod +x gradlew
-      
-    - name: 🔨 Debug APK bauen
-      run: ./gradlew assembleDebug
-      
-    - name: 🔨 Release APK bauen
-      run: ./gradlew assembleRelease
-      
-    - name: 📤 Debug APK hochladen
-      uses: actions/upload-artifact@v4
-      with:
-        name: LidlRefill-Debug
-        path: app/build/outputs/apk/debug/*.apk
-        
-    - name: 📤 Release APK hochladen
-      uses: actions/upload-artifact@v4
-      with:
-        name: LidlRefill-Release
-        path: app/build/outputs/apk/release/*.apk
+      - name: 📤 Release APK hochladen
+        uses: actions/upload-artifact@v4
+        with:
+          name: LidlRefill-Release
+          path: app/build/outputs/apk/release/*.apk
