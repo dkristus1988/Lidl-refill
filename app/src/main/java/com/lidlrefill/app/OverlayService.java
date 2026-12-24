@@ -589,11 +589,8 @@ public class OverlayService extends AccessibilityService {
             boolean canScreenshot = (caps
                     & AccessibilityServiceInfo.CAPABILITY_CAN_TAKE_SCREENSHOT) != 0;
             if (!canScreenshot) {
-                restoreOverlayAfterCapture(wasVisible);
-                isProcessing = false;
-                updateStatus("❌ Screenshot-Fähigkeit fehlt. Accessibility-Dienst aus/an schalten.");
-                Log.e(TAG, "CAPABILITY_CAN_TAKE_SCREENSHOT fehlt; capabilities=" + caps);
-                scheduleRetryAfterError();
+                Log.w(TAG, "CAPABILITY_CAN_TAKE_SCREENSHOT fehlt; versuche System-Fallback. capabilities=" + caps);
+                fallbackTakeScreenshotWithFile(wasVisible);
                 return;
             }
 
@@ -633,19 +630,13 @@ public class OverlayService extends AccessibilityService {
 
                     @Override
                     public void onFailure(int errorCode) {
-                        restoreOverlayAfterCapture(wasVisible);
-                        isProcessing = false;
-                        Log.e(TAG, "takeScreenshot fehlgeschlagen. Android errorCode=" + errorCode);
-                        updateStatus("❌ Android-Screenshot fehlgeschlagen (" + errorCode + ")");
-                        scheduleRetryAfterError();
+                        Log.e(TAG, "takeScreenshot fehlgeschlagen. Android errorCode=" + errorCode + " → Fallback");
+                        fallbackTakeScreenshotWithFile(wasVisible);
                     }
                 });
             } catch (Exception e) {
-                restoreOverlayAfterCapture(wasVisible);
-                isProcessing = false;
-                Log.e(TAG, "takeScreenshot Aufruf fehlgeschlagen", e);
-                updateStatus("❌ Screenshot-Aufruf fehlgeschlagen");
-                scheduleRetryAfterError();
+                Log.e(TAG, "takeScreenshot Aufruf fehlgeschlagen → Fallback", e);
+                fallbackTakeScreenshotWithFile(wasVisible);
             }
         }, HIDE_BEFORE_SCREENSHOT_DELAY);
     }
