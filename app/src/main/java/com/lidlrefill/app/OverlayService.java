@@ -130,7 +130,7 @@ public class OverlayService extends AccessibilityService {
     // ============ ZEITEN ============
     private static final long WAIT_AFTER_REFILL_CLICK = 5000;
     private static final long WAIT_AFTER_SWIPE = 10000;
-    private static final long SCREENSHOT_SAVE_DELAY = 10000; // für Fallback API < 30
+    private static final long SCREENSHOT_SAVE_DELAY = 10000; // Fallback für API < 30
     private static final long HIDE_BEFORE_SCREENSHOT_DELAY = 350;
     private static final long WAIT_AFTER_REFILL_LONG_MIN = 3 * 60 * 1000;
     private static final long WAIT_AFTER_REFILL_LONG_MAX = 5 * 60 * 1000;
@@ -540,7 +540,7 @@ public class OverlayService extends AccessibilityService {
         }, handler);
     }
 
-    // ============ SCREENSHOT & OCR (KORRIGIERT) ============
+    // ============ SCREENSHOT & OCR ============
     private void performScreenshotAndOcr() {
         if (isProcessing) return;
         if (!isScreenshotReady) {
@@ -552,6 +552,15 @@ public class OverlayService extends AccessibilityService {
             return;
         }
 
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            AccessibilityServiceInfo info = getServiceInfo();
+            if (info != null && (info.capabilities & AccessibilityServiceInfo.CAPABILITY_CAN_TAKE_SCREENSHOT) == 0) {
+                updateStatus("❌ Screenshot-Berechtigung fehlt in XML");
+                Toast.makeText(this, "❌ canTakeScreenshot fehlt – Dienst neu aktivieren!", Toast.LENGTH_LONG).show();
+                return;
+            }
+        }
+
         isProcessing = true;
         screenshotTime = System.currentTimeMillis();
         updateStatus("📸 Screenshot wird ausgelöst...");
@@ -561,7 +570,6 @@ public class OverlayService extends AccessibilityService {
 
         handler.postDelayed(() -> {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                // API 30+: Direkter Screenshot über AccessibilityService
                 takeScreenshot(Display.DEFAULT_DISPLAY, getMainExecutor(), new TakeScreenshotCallback() {
                     @Override
                     public void onSuccess(ScreenshotResult result) {
@@ -601,7 +609,6 @@ public class OverlayService extends AccessibilityService {
                     }
                 });
             } else {
-                // Fallback API < 30: Global Action + Datei-Suche
                 performGlobalAction(GLOBAL_ACTION_TAKE_SCREENSHOT);
                 startCountdownThread(SCREENSHOT_SAVE_DELAY, () -> {
                     if (wasVisible && floatingView != null) floatingView.setVisibility(View.VISIBLE);
@@ -1068,7 +1075,7 @@ public class OverlayService extends AccessibilityService {
                 refillButton.y = screenHeight / 2;
             }
             refillMarker = createRefillMarker();
-            int mw = dp(56); // KLEINER als vorher (war 92)
+            int mw = dp(56);
             int mh = dp(56);
             addMarkerToWindow(refillMarker, refillButton.x - mw / 2, refillButton.y - mh / 2, mw, mh);
         }
