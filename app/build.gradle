@@ -2,24 +2,14 @@ plugins {
     id 'com.android.application'
 }
 
-// Release signing can be supplied through GitHub Actions environment variables
-// or through a local key.properties file in the project root.
 def keystoreProperties = new Properties()
 def keystorePropertiesFile = rootProject.file("key.properties")
+
 if (keystorePropertiesFile.exists()) {
     keystoreProperties.load(new FileInputStream(keystorePropertiesFile))
-}
-
-def releaseStoreFile = System.getenv("KEYSTORE_FILE") ?: keystoreProperties.getProperty("storeFile")
-def releaseStorePassword = System.getenv("KEYSTORE_PASSWORD") ?: keystoreProperties.getProperty("storePassword")
-def releaseKeyAlias = System.getenv("KEY_ALIAS") ?: keystoreProperties.getProperty("keyAlias")
-def releaseKeyPassword = System.getenv("KEY_PASSWORD") ?: keystoreProperties.getProperty("keyPassword")
-
-if (!releaseStoreFile || !releaseStorePassword || !releaseKeyAlias || !releaseKeyPassword) {
-    throw new GradleException(
-        "Release signing is not configured. Set KEYSTORE_FILE, KEYSTORE_PASSWORD, " +
-        "KEY_ALIAS and KEY_PASSWORD, or provide key.properties in the project root."
-    )
+    println "✅ key.properties geladen von: ${keystorePropertiesFile.absolutePath}"
+} else {
+    println "⚠️ WARNUNG: key.properties nicht gefunden unter: ${keystorePropertiesFile.absolutePath}"
 }
 
 android {
@@ -30,22 +20,29 @@ android {
         applicationId "com.lidlrefill.app"
         minSdk 24
         targetSdk 34
-        versionCode (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInteger()
+        versionCode 1
         versionName "1.0"
     }
 
     signingConfigs {
         release {
-            storeFile file(releaseStoreFile)
-            storePassword releaseStorePassword
-            keyAlias releaseKeyAlias
-            keyPassword releaseKeyPassword
+            if (keystorePropertiesFile.exists()) {
+                storeFile file(keystoreProperties['storeFile'])
+                storePassword keystoreProperties['storePassword']
+                keyAlias keystoreProperties['keyAlias']
+                keyPassword keystoreProperties['keyPassword']
+            }
         }
     }
 
     buildTypes {
         release {
-            signingConfig signingConfigs.release
+            if (keystorePropertiesFile.exists()) {
+                signingConfig signingConfigs.release
+                println "✅ Release-Build wird signiert."
+            } else {
+                println "❌ Release-Build bleibt UNSIGNIERT (key.properties fehlt)."
+            }
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
