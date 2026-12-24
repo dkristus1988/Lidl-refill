@@ -828,6 +828,27 @@ public class OverlayService extends AccessibilityService {
         }
     }
 
+    private void deleteScreenshotAfterSuccessfulOcr() {
+        File screenshot = lastScreenshotFile;
+        lastScreenshotFile = null;
+        if (screenshot == null) return;
+
+        try {
+            if (screenshot.exists()) {
+                boolean deleted = screenshot.delete();
+                if (deleted) {
+                    Log.i(TAG, "Screenshot nach erfolgreicher OCR gelöscht: "
+                            + screenshot.getName());
+                } else {
+                    Log.w(TAG, "Screenshot konnte nach OCR nicht gelöscht werden: "
+                            + screenshot.getAbsolutePath());
+                }
+            }
+        } catch (SecurityException e) {
+            Log.e(TAG, "Keine Berechtigung zum Löschen des OCR-Screenshots", e);
+        }
+    }
+
     private void performOcrOnBitmap(Bitmap screenshot) {
         if (screenshot == null) {
             isProcessing = false;
@@ -855,6 +876,10 @@ public class OverlayService extends AccessibilityService {
                     String resultText = visionText.getText();
                     lastOcrText = resultText;
                     Log.d(TAG, "OCR Rohtext:\n" + resultText);
+
+                    // OCR wurde erfolgreich abgeschlossen. Das Bild wird jetzt
+                    // nicht mehr benötigt und aus dem privaten App-Speicher gelöscht.
+                    deleteScreenshotAfterSuccessfulOcr();
 
                     Double volume = parseVolume(resultText);
                     isProcessing = false;
