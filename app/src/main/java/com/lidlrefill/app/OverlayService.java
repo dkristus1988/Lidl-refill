@@ -13,6 +13,7 @@ import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.PixelFormat;
 import android.graphics.Point;
+import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
 import android.os.Environment;
 import android.os.Handler;
@@ -20,7 +21,7 @@ import android.os.Looper;
 import android.preference.PreferenceManager;
 import android.provider.Settings;
 import android.util.Log;
-import android.view.Display;
+import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
@@ -29,6 +30,7 @@ import android.view.WindowManager;
 import android.view.accessibility.AccessibilityEvent;
 import android.widget.Button;
 import android.widget.FrameLayout;
+import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -49,6 +51,7 @@ public class OverlayService extends AccessibilityService {
     // ============ UI ============
     private WindowManager windowManager;
     private FrameLayout floatingView;
+    private LinearLayout panel;
     private TextView tvStatus, tvCountdown, tvCycle, tvOcrResult, tvRate;
     private Button btnSwipePlace, btnRefillPlace, btnOcrNow;
     private Button btnSwipeTest, btnRefillTest, btnStopAuto, btnStartAuto;
@@ -69,7 +72,7 @@ public class OverlayService extends AccessibilityService {
     private static final String PREF_CROP_RIGHT = "crop_right";
     private static final String PREF_CROP_BOTTOM = "crop_bottom";
 
-    // ============ VERBRAUCHS-HISTORIE ============
+    // ============ VERBRAUCHSHISTORIE ============
     private ArrayList<Double> volumeHistory = new ArrayList<>();
     private ArrayList<Long> timeHistory = new ArrayList<>();
     private static final int MAX_HISTORY = 10;
@@ -80,7 +83,6 @@ public class OverlayService extends AccessibilityService {
     private boolean isScreenshotReady = false;
     private boolean isProcessing = false;
     private boolean isRunning = false;
-    private boolean isAutoRefillSelected = true; // Spinner entfernt -> Auto immer aktiv wenn gestartet
     private boolean isCropMode = false;
     private boolean cropSet = false;
     private int cycleCount = 0;
@@ -95,7 +97,6 @@ public class OverlayService extends AccessibilityService {
     private float cropStartX = 0, cropStartY = 0;
     private float cropEndX = 0, cropEndY = 0;
     private boolean isDrawingCrop = false;
-    private boolean cropButtonClicked = false;
     private Handler cropAutoCloseHandler = new Handler(Looper.getMainLooper());
     private Runnable cropAutoCloseRunnable = null;
     private View cropFrameView = null;
@@ -109,12 +110,11 @@ public class OverlayService extends AccessibilityService {
     private boolean refillPlaced = false;
 
     // ============ VISUAL HELPERS ============
-    private View swipeVisual, refillVisual;
+    private View swipeStartVisual, swipeEndVisual, refillVisual;
     private View activeVisual = null;
     private float lastX, lastY, dragOffsetX, dragOffsetY;
 
     // ============ OVERLAY DRAGGING ============
-    private boolean isOverlayDragging = false;
     private float overlayDragX = 0, overlayDragY = 0;
 
     // ============ HANDLER & RANDOM ============
@@ -125,26 +125,14 @@ public class OverlayService extends AccessibilityService {
     private TextRecognizer textRecognizer;
     private File[] screenshotFolders;
 
-    // ============ MODES ============
-    private enum Mode { NONE, SWIPE_PLACE, REFILL_PLACE }
-    private Mode currentMode = Mode.NONE;
-
     // ============ ZEITEN ============
-    // Nach Refill-Klick: 5 Sekunden warten, dann Swipe
     private static final long WAIT_AFTER_REFILL_CLICK = 5000;
-
-    // Nach Swipe: 10 Sekunden warten (Daten aktualisieren), dann OCR
     private static final long WAIT_AFTER_SWIPE = 10000;
-
-    // Nach bestätigtem 1 GB: 3-5 Minuten warten
     private static final long WAIT_AFTER_REFILL_LONG_MIN = 3 * 60 * 1000;
     private static final long WAIT_AFTER_REFILL_LONG_MAX = 5 * 60 * 1000;
-
-    // Fallback Wartezeit bei OCR-Fehler (3-5 Min)
     private static final long WAIT_OCR_ERROR_MIN = 3 * 60 * 1000;
     private static final long WAIT_OCR_ERROR_MAX = 5 * 60 * 1000;
 
-    // ============ SCHWELLWERTE ============
     private static final double REFILL_THRESHOLD = 0.30;
     private static final double MIN_CONSUMPTION_RATE = 0.04;
 
@@ -154,7 +142,6 @@ public class OverlayService extends AccessibilityService {
         Log.d(TAG, "onCreate");
         initializeResources();
         createOverlay();
-        createVisualHelpers();
         updateStatus("● Bereit");
     }
 
@@ -200,12 +187,10 @@ public class OverlayService extends AccessibilityService {
         info.packageNames = null;
         setServiceInfo(info);
 
-        if (floatingView == null) {
+        if (floatingView == null || !floatingView.isAttachedToWindow()) {
             createOverlay();
-            createVisualHelpers();
         }
         isScreenshotReady = true;
-        isRunning = true;
         updateStatus("✅ Screenshot bereit");
     }
 
@@ -220,8 +205,17 @@ public class OverlayService extends AccessibilityService {
     public void onDestroy() {
         handler.removeCallbacksAndMessages(null);
         cropAutoCloseHandler.removeCallbacksAndMessages(null);
-        if (floatingView != null && floatingView.isAttachedToWindow()) {
+        removeCropFrame();
+        if (cropOverlayView != null) {
+            try { windowManager.removeView(cropOverlayView); } catch (Exception ignored) {}
+            cropOverlayView = null;
+        }
+        if (swipeStartVisual != null) { try { windowManager.removeView(swipeStartVisual); } catch (Exception ignored) {} }
+        if (swipeEndVisual != null) { try { windowManager.removeView(swipeEndVisual); } catch (Exception ignored) {} }
+        if (refillVisual != null) { try { windowManager.removeView(refillVisual); } catch (Exception ignored) {} }
+        if (floatingView != null) {
             try { windowManager.removeView(floatingView); } catch (Exception ignored) {}
+            floatingView = null;
         }
         super.onDestroy();
     }
@@ -260,7 +254,6 @@ public class OverlayService extends AccessibilityService {
         Toast.makeText(this, "✅ Crop gespeichert!", Toast.LENGTH_SHORT).show();
     }
 
-    // ============ CROP-MODUS ============
     private void startCropMode() {
         if (isCropMode) {
             closeCropMode();
@@ -271,19 +264,16 @@ public class OverlayService extends AccessibilityService {
             return;
         }
         isCropMode = true;
-        cropButtonClicked = false;
         cropFrameVisible = false;
         updateStatus("✂️ Ziehe Bereich für OCR (3s Auto-Close)");
-        Toast.makeText(this, "✂️ Ziehe Bereich auf dem Display", Toast.LENGTH_LONG).show();
         createCropOverlay();
     }
 
     private void closeCropMode() {
         isCropMode = false;
-        cropButtonClicked = false;
         removeCropFrame();
         if (cropOverlayView != null) {
-            try { windowManager.removeView(cropOverlayView); } catch (Exception e) {}
+            try { windowManager.removeView(cropOverlayView); } catch (Exception ignored) {}
             cropOverlayView = null;
         }
         cropAutoCloseHandler.removeCallbacks(cropAutoCloseRunnable);
@@ -320,8 +310,8 @@ public class OverlayService extends AccessibilityService {
             protected void onDraw(Canvas canvas) {
                 super.onDraw(canvas);
                 Paint paint = new Paint();
-                paint.setColor(Color.BLACK);
-                paint.setStrokeWidth(4);
+                paint.setColor(Color.parseColor("#00E676"));
+                paint.setStrokeWidth(5);
                 paint.setStyle(Paint.Style.STROKE);
                 paint.setAntiAlias(true);
                 canvas.drawRect(0, 0, getWidth(), getHeight(), paint);
@@ -330,9 +320,7 @@ public class OverlayService extends AccessibilityService {
 
         WindowManager.LayoutParams params = new WindowManager.LayoutParams(
                 width, height,
-                Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
-                        ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
-                        : WindowManager.LayoutParams.TYPE_PHONE,
+                overlayType(),
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
                         | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
                         | WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED,
@@ -370,7 +358,6 @@ public class OverlayService extends AccessibilityService {
 
         cropOverlayView = new View(this);
         cropOverlayView.setOnTouchListener((v, event) -> {
-            if (cropButtonClicked) return false;
             float rawX = Math.max(0, Math.min(screenWidth, event.getRawX()));
             float rawY = Math.max(0, Math.min(screenHeight, event.getRawY()));
 
@@ -414,11 +401,7 @@ public class OverlayService extends AccessibilityService {
                     } else {
                         Toast.makeText(OverlayService.this, "⚠️ Bereich zu klein!", Toast.LENGTH_SHORT).show();
                     }
-
-                    handler.postDelayed(() -> {
-                        removeCropFrame();
-                    }, 500);
-
+                    handler.postDelayed(this::removeCropFrame, 500);
                     scheduleAutoClose();
                     return true;
             }
@@ -433,9 +416,7 @@ public class OverlayService extends AccessibilityService {
         WindowManager.LayoutParams params = new WindowManager.LayoutParams(
                 WindowManager.LayoutParams.MATCH_PARENT,
                 WindowManager.LayoutParams.MATCH_PARENT,
-                Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
-                        ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
-                        : WindowManager.LayoutParams.TYPE_PHONE,
+                overlayType(),
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
                         | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
                         | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
@@ -443,8 +424,6 @@ public class OverlayService extends AccessibilityService {
                 PixelFormat.TRANSLUCENT
         );
         params.gravity = Gravity.TOP | Gravity.START;
-        params.x = 0;
-        params.y = 0;
 
         try {
             windowManager.addView(container, params);
@@ -455,7 +434,7 @@ public class OverlayService extends AccessibilityService {
         }
     }
 
-    // ============ SWIPE-GESTE (Pull to Refresh) ============
+    // ============ GESTEN ============
     private void performSwipe() {
         if (swipeStart.x == 0 && swipeStart.y == 0) {
             Log.w(TAG, "Swipe-Position nicht gesetzt");
@@ -479,7 +458,7 @@ public class OverlayService extends AccessibilityService {
 
         dispatchGesture(gesture, new GestureResultCallback() {
             @Override public void onCompleted(GestureDescription g) {
-                Log.d(TAG, "Swipe abgeschlossen – warte " + (WAIT_AFTER_SWIPE / 1000) + "s");
+                Log.d(TAG, "Swipe abgeschlossen – warte 10s");
                 startCountdownThread(WAIT_AFTER_SWIPE, OverlayService.this::performScreenshotAndOcr);
             }
             @Override public void onCancelled(GestureDescription g) {
@@ -489,7 +468,6 @@ public class OverlayService extends AccessibilityService {
         }, handler);
     }
 
-    // ============ REFILL-KLICK ============
     private void performRefillClick() {
         float x = refillButton.x + random.nextInt(20) - 10;
         float y = refillButton.y + random.nextInt(20) - 10;
@@ -500,8 +478,7 @@ public class OverlayService extends AccessibilityService {
                 .build();
         dispatchGesture(gesture, new GestureResultCallback() {
             @Override public void onCompleted(GestureDescription g) {
-                Log.d(TAG, "Refill-Klick abgeschlossen – warte " + (WAIT_AFTER_REFILL_CLICK / 1000) + "s");
-                // 5 Sekunden warten, dann Swipe (Pull-to-Refresh)
+                Log.d(TAG, "Refill-Klick abgeschlossen – warte 5s");
                 startCountdownThread(WAIT_AFTER_REFILL_CLICK, OverlayService.this::performSwipe);
             }
             @Override public void onCancelled(GestureDescription g) {
@@ -528,18 +505,16 @@ public class OverlayService extends AccessibilityService {
 
         isProcessing = true;
         screenshotTime = System.currentTimeMillis();
-
         updateStatus("📸 Screenshot wird ausgelöst...");
         performGlobalAction(GLOBAL_ACTION_TAKE_SCREENSHOT);
-
         startCountdownThread(5000, () -> findScreenshotInAllFolders(1));
     }
 
     private void findScreenshotInAllFolders(int attempt) {
         if (!isProcessing) return;
         if (attempt > 20) {
-            updateStatus("❌ Screenshot nicht gefunden");
             isProcessing = false;
+            updateStatus("❌ Screenshot nicht gefunden");
             startCountdownThread(getOcrErrorWaitTime(), this::performScreenshotAndOcr);
             return;
         }
@@ -581,7 +556,6 @@ public class OverlayService extends AccessibilityService {
             startCountdownThread(getOcrErrorWaitTime(), this::performScreenshotAndOcr);
             return;
         }
-
         performOcrOnBitmap(croppedBitmap);
     }
 
@@ -610,7 +584,6 @@ public class OverlayService extends AccessibilityService {
             isProcessing = false;
             return;
         }
-
         int maxWidth = 1600;
         Bitmap scaledBitmap = screenshot;
         if (screenshot.getWidth() > maxWidth) {
@@ -638,33 +611,27 @@ public class OverlayService extends AccessibilityService {
                         updateConsumptionHistory(volume);
                         updateOcrResult(" " + String.format("%.2f", volume) + " GB");
                         updateStatus("✅ " + String.format("%.2f", volume) + " GB");
-
-                        if (isAutoRefillSelected) {
-                            handleVolumeCheck(volume);
-                        }
+                        handleVolumeCheck(volume);
                     } else {
                         lastDetectedVolume = 0.0;
                         updateOcrResult(" Kein GB-Wert");
                         updateStatus("⚠️ Kein Wert – warte 3-5 Min");
-
-                        if (isAutoRefillSelected) {
+                        if (isRunning) {
                             startCountdownThread(getOcrErrorWaitTime(), this::performScreenshotAndOcr);
                         }
                     }
-
                     scaledBitmap.recycle();
                 })
                 .addOnFailureListener(e -> {
                     isProcessing = false;
                     updateStatus("❌ OCR Fehler – warte 3-5 Min");
                     scaledBitmap.recycle();
-                    if (isAutoRefillSelected) {
+                    if (isRunning) {
                         startCountdownThread(getOcrErrorWaitTime(), this::performScreenshotAndOcr);
                     }
                 });
     }
 
-    // ============ VOLUMEN-PARSING (GB + MB) ============
     private Double parseVolume(String text) {
         if (text == null) return null;
         try {
@@ -682,7 +649,7 @@ public class OverlayService extends AccessibilityService {
         return null;
     }
 
-    // ============ VERBRAUCHSHISTORIE ============
+    // ============ HISTORIE ============
     private void updateConsumptionHistory(double currentVolume) {
         long currentTime = System.currentTimeMillis();
         volumeHistory.add(currentVolume);
@@ -710,7 +677,6 @@ public class OverlayService extends AccessibilityService {
         updateRate();
     }
 
-    // ============ WARTEZEIT-BERECHNUNG ============
     private long calculateDynamicWaitTime() {
         if (averageConsumptionRate <= 0 || Double.isNaN(averageConsumptionRate)) {
             return getHumanFallbackWaitTime();
@@ -733,15 +699,15 @@ public class OverlayService extends AccessibilityService {
                 + (long) (random.nextDouble() * (WAIT_OCR_ERROR_MAX - WAIT_OCR_ERROR_MIN));
     }
 
-    // ============ ENTSCHEIDUNG ============
     private void handleVolumeCheck(double currentVolume) {
         if (currentVolume <= REFILL_THRESHOLD) {
-            Log.d(TAG, "Volumen " + currentVolume + " GB <= Schwelle → Refill");
             updateStatus("♻️ Refill wird geklickt...");
+            cycleCount++;
+            updateCycle();
             performRefillClick();
         } else {
             long wait = calculateDynamicWaitTime();
-            updateStatus("⏳ Warte " + (wait / 60000) + " Min");
+            updateStatus("⏳ Warte " + Math.max(1, wait / 60000) + " Min");
             startCountdownThread(wait, () -> {
                 if (isRunning) performScreenshotAndOcr();
             });
@@ -749,101 +715,50 @@ public class OverlayService extends AccessibilityService {
     }
 
     private void startCountdownThread(long waitTimeMs, Runnable onFinish) {
+        updateCountdown("⏱ " + (waitTimeMs / 1000) + "s");
         handler.postDelayed(() -> {
             if (onFinish != null) onFinish.run();
         }, waitTimeMs);
     }
 
-    // ============ UI-UPDATES ============
-    private void updateStatus(String text) {
-        if (tvStatus != null) tvStatus.setText(text);
+    // ============ UI ============
+    private int overlayType() {
+        return Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+                : WindowManager.LayoutParams.TYPE_PHONE;
     }
 
-    private void updateCountdown(String text) {
-        if (tvCountdown != null) tvCountdown.setText(text);
+    private int dp(int v) {
+        return (int) TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, getResources().getDisplayMetrics());
     }
 
-    private void updateCycle() {
-        if (tvCycle != null) tvCycle.setText("Zyklus: " + cycleCount);
+    private GradientDrawable roundedBg(int color, int radiusDp) {
+        GradientDrawable d = new GradientDrawable();
+        d.setColor(color);
+        d.setCornerRadius(dp(radiusDp));
+        return d;
     }
 
-    private void updateOcrResult(String text) {
-        if (tvOcrResult != null) tvOcrResult.setText(text);
-    }
-
-    private void updateRate() {
-        if (tvRate != null) tvRate.setText(String.format(" Rate: %.2f GB/Min", averageConsumptionRate));
-    }
-
-    // ============ OVERLAY ============
     private void createOverlay() {
         if (floatingView != null && floatingView.isAttachedToWindow()) return;
 
         floatingView = new FrameLayout(this);
-        floatingView.setBackgroundColor(Color.argb(200, 0, 0, 0));
+        floatingView.setBackgroundColor(Color.TRANSPARENT);
 
-        FrameLayout layout = new FrameLayout(this);
-        floatingView.addView(layout);
+        panel = new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setPadding(dp(10), dp(8), dp(10), dp(10));
+        panel.setBackground(roundedBg(Color.parseColor("#CC1E1E1E"), 14));
 
-        tvStatus = new TextView(this);
-        tvStatus.setText("Lidl Refill aktiv");
-        tvStatus.setTextColor(Color.WHITE);
-        tvStatus.setTextSize(14);
-        layout.addView(tvStatus);
+        // ===== HEADER (dragbar) =====
+        TextView header = new TextView(this);
+        header.setText("  Lidl Refill  ⋮⋮");
+        header.setTextColor(Color.WHITE);
+        header.setTextSize(14);
+        header.setTypeface(null, android.graphics.Typeface.BOLD);
+        header.setPadding(dp(4), dp(6), dp(4), dp(6));
+        header.setBackground(roundedBg(Color.parseColor("#FF333333"), 10));
 
-        int type = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
-                ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
-                : WindowManager.LayoutParams.TYPE_PHONE;
-        WindowManager.LayoutParams params = new WindowManager.LayoutParams(
-                WindowManager.LayoutParams.WRAP_CONTENT,
-                WindowManager.LayoutParams.WRAP_CONTENT,
-                type,
-                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
-                        | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
-                PixelFormat.TRANSLUCENT);
-        params.gravity = Gravity.TOP | Gravity.START;
-        params.x = 0;
-        params.y = 100;
-
-        try {
-            windowManager.addView(floatingView, params);
-        } catch (Exception e) {
-            Log.e(TAG, "Overlay addView fehlgeschlagen", e);
-            floatingView = null;
-        }
-    }
-
-    private void createVisualHelpers() {
-        // Keine separaten Visuals nötig; die Positionen werden über die PREFERENCES gesetzt.
-    }
-
-    private void loadPositions() {
-        swipeStart.x = prefs.getInt(PREF_SWIPE_START_X, 0);
-        swipeStart.y = prefs.getInt(PREF_SWIPE_START_Y, 0);
-        swipeEnd.x = prefs.getInt(PREF_SWIPE_END_X, 0);
-        swipeEnd.y = prefs.getInt(PREF_SWIPE_END_Y, 0);
-        refillButton.x = prefs.getInt(PREF_REFILL_X, 500);
-        refillButton.y = prefs.getInt(PREF_REFILL_Y, 500);
-        swipePlaced = prefs.getBoolean(PREF_SWIPE_PLACED, false);
-        refillPlaced = prefs.getBoolean(PREF_REFILL_PLACED, false);
-    }
-
-    // ============ TEST-BUTTONS ============
-    private void startAutoRefill() {
-        if (!swipePlaced || !refillPlaced) {
-            Toast.makeText(this, "⚠️ Bitte Swipe und Refill zuerst positionieren", Toast.LENGTH_LONG).show();
-            return;
-        }
-        isRunning = true;
-        isAutoRefillSelected = true;
-        updateStatus("🔄 Auto-Refill gestartet");
-        performScreenshotAndOcr();
-    }
-
-    private void stopAutoRefill() {
-        isRunning = false;
-        isAutoRefillSelected = false;
-        handler.removeCallbacksAndMessages(null);
-        updateStatus("⏹ Auto-Refill gestoppt");
-    }
-}
+        header.setOnTouchListener(new View.OnTouchListener() {
+            float startX, startY;
+            int
