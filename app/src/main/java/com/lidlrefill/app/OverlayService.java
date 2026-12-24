@@ -555,7 +555,7 @@ public class OverlayService extends AccessibilityService {
         }, handler);
     }
 
-    // ============ SCREENSHOT & OCR (immer ausführen) ============
+    // ============ SCREENSHOT & OCR (KORRIGIERT) ============
     private void performScreenshotAndOcr() {
         if (isProcessing) return;
         if (isCropMode) {
@@ -574,8 +574,9 @@ public class OverlayService extends AccessibilityService {
             boolean directStarted = false;
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 AccessibilityServiceInfo info = getServiceInfo();
-                boolean hasCap = info != null
-                        && (info.capabilities & AccessibilityServiceInfo.CAPABILITY_CAN_TAKE_SCREENSHOT) != 0;
+                int caps = info != null ? info.getCapabilities() : 0;
+                boolean hasCap = (caps & AccessibilityServiceInfo.CAPABILITY_CAN_TAKE_SCREENSHOT) != 0;
+
                 if (hasCap) {
                     directStarted = true;
                     try {
@@ -653,7 +654,7 @@ public class OverlayService extends AccessibilityService {
         performOcrOnBitmap(cropped);
     }
 
-    // ============ MEDIASTORE-SUCHE (zuverlässig unter Android 11+) ============
+    // ============ MEDIASTORE-SUCHE ============
     private Bitmap tryLoadScreenshotFromMediaStore() {
         try {
             Uri collection = MediaStore.Images.Media.EXTERNAL_CONTENT_URI;
@@ -698,14 +699,12 @@ public class OverlayService extends AccessibilityService {
             return;
         }
 
-        // 1. MediaStore versuchen
         Bitmap mediaBitmap = tryLoadScreenshotFromMediaStore();
         if (mediaBitmap != null) {
             handleScreenshotBitmap(mediaBitmap);
             return;
         }
 
-        // 2. Datei-Ordner durchsuchen
         File latestFile = null;
         long latestTime = 0;
         for (File folder : screenshotFolders) {
@@ -910,7 +909,7 @@ public class OverlayService extends AccessibilityService {
         }
     }
 
-    // ============ COUNTDOWN (läuft sekündlich) ============
+    // ============ COUNTDOWN ============
     private void startCountdownThread(long waitTimeMs, Runnable onFinish) {
         cancelCountdown();
         final int myGeneration = ++countdownGeneration;
