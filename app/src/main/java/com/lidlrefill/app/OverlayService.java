@@ -128,6 +128,9 @@ public class OverlayService extends AccessibilityService {
     private static final long WAIT_OCR_ERROR_MIN = 3 * 60 * 1000;
     private static final long WAIT_OCR_ERROR_MAX = 5 * 60 * 1000;
 
+    // NEU: Wartezeit nach Screenshot-Auslösung (vorher 5s, jetzt 8s)
+    private static final long WAIT_FOR_SCREENSHOT_FILE = 8000;
+
     private static final double REFILL_THRESHOLD = 0.30;
     private static final double MIN_CONSUMPTION_RATE = 0.04;
 
@@ -429,9 +432,8 @@ public class OverlayService extends AccessibilityService {
         }
     }
 
-    // ============ MENSCHLICHE GESTEN ============
+    // ============ KORRIGIERTE MENSCHLICHE GESTEN ============
 
-    // Erzeugt eine leicht gekrümmte Swipe-Bahn (quadratische Bézier-Kurve)
     private Path buildHumanSwipePath(float sx, float sy, float ex, float ey) {
         Path path = new Path();
         path.moveTo(sx, sy);
@@ -441,15 +443,12 @@ public class OverlayService extends AccessibilityService {
         float len = (float) Math.sqrt(dx * dx + dy * dy);
         if (len < 1f) len = 1f;
 
-        // Einheitsvektor senkrecht zur Swipe-Richtung
         float px = -dy / len;
         float py = dx / len;
 
-        // Seitlicher Ausschlag (Krümmung) zwischen ±(4% der Länge), min 12px, max 70px
         float curveMagnitude = Math.max(12f, Math.min(70f, len * 0.04f));
         float curve = (random.nextFloat() - 0.5f) * 2f * curveMagnitude;
 
-        // Mittelpunkt + seitlicher Offset als Kontrollpunkt
         float midX = (sx + ex) / 2f + px * curve;
         float midY = (sy + ey) / 2f + py * curve;
 
@@ -457,7 +456,7 @@ public class OverlayService extends AccessibilityService {
         return path;
     }
 
-    // ============ SWIPE (menschlich variierend) ============
+    // ============ KORRIGIERTER SWIPE ============
     private void performSwipe() {
         if (!swipePlaced || (swipeStart.x == 0 && swipeStart.y == 0)) {
             Log.w(TAG, "Swipe-Position nicht gesetzt");
@@ -465,31 +464,25 @@ public class OverlayService extends AccessibilityService {
             return;
         }
 
-        // Startpunkt: ±22 px Jitter
         float sx = swipeStart.x + (random.nextFloat() - 0.5f) * 44f;
         float sy = swipeStart.y + (random.nextFloat() - 0.5f) * 44f;
 
-        // Richtungsvektor + leichte Längenvariation (0,93 bis 1,07)
         float dx = swipeEnd.x - swipeStart.x;
         float dy = swipeEnd.y - swipeStart.y;
         float lengthFactor = 0.93f + random.nextFloat() * 0.14f;
         float ex = sx + dx * lengthFactor;
         float ey = sy + dy * lengthFactor;
 
-        // Endpunkt: zusätzlich ±18 px Jitter
         ex += (random.nextFloat() - 0.5f) * 36f;
         ey += (random.nextFloat() - 0.5f) * 36f;
 
-        // Auf Bildschirm begrenzen
         ex = Math.max(10, Math.min(screenWidth - 10, ex));
         ey = Math.max(10, Math.min(screenHeight - 10, ey));
         sx = Math.max(10, Math.min(screenWidth - 10, sx));
         sy = Math.max(10, Math.min(screenHeight - 10, sy));
 
-        // Gekrümmte Bahn
         Path path = buildHumanSwipePath(sx, sy, ex, ey);
 
-        // Dauer: 300–700 ms (menschlich)
         long duration = 300 + random.nextInt(400);
 
         GestureDescription.StrokeDescription stroke =
@@ -512,27 +505,23 @@ public class OverlayService extends AccessibilityService {
         }, handler);
     }
 
-    // ============ REFILL-KLICK (menschlich variierend) ============
+    // ============ KORRIGIERTER REFILL-KLICK ============
     private void performRefillClick() {
         if (!refillPlaced) {
             Toast.makeText(this, "⚠️ Bitte zuerst Refill-Position setzen", Toast.LENGTH_SHORT).show();
             return;
         }
 
-        // Zufälliger Klickpunkt innerhalb ±25 px um das Button-Zentrum
         float x = refillButton.x + (random.nextFloat() - 0.5f) * 50f;
         float y = refillButton.y + (random.nextFloat() - 0.5f) * 50f;
 
-        // Auf Bildschirm begrenzen
         x = Math.max(5, Math.min(screenWidth - 5, x));
         y = Math.max(5, Math.min(screenHeight - 5, y));
 
-        // Sehr kleiner Pfad (damit sicher als Tap erkannt wird)
         Path p = new Path();
         p.moveTo(x, y);
         p.lineTo(x + 0.6f, y + 0.6f);
 
-        // Tippdauer: 70–150 ms (menschlich)
         long tapDuration = 70 + random.nextInt(80);
 
         Log.d(TAG, "Refill-Tap @ (" + x + "," + y + ") D=" + tapDuration + "ms");
@@ -553,7 +542,7 @@ public class OverlayService extends AccessibilityService {
         }, handler);
     }
 
-    // ============ SCREENSHOT & OCR ============
+    // ============ KORRIGIERTE SCREENSHOT & OCR LOGIK ============
     private void performScreenshotAndOcr() {
         if (isProcessing) return;
         if (!isScreenshotReady) {
@@ -573,7 +562,9 @@ public class OverlayService extends AccessibilityService {
         screenshotTime = System.currentTimeMillis();
         updateStatus("📸 Screenshot wird ausgelöst...");
         performGlobalAction(GLOBAL_ACTION_TAKE_SCREENSHOT);
-        startCountdownThread(5000, () -> findScreenshotInAllFolders(1));
+
+        // WICHTIG: Längere Wartezeit, damit die Datei sicher geschrieben ist
+        startCountdownThread(WAIT_FOR_SCREENSHOT_FILE, () -> findScreenshotInAllFolders(1));
     }
 
     private void findScreenshotInAllFolders(int attempt) {
@@ -713,7 +704,6 @@ public class OverlayService extends AccessibilityService {
         updateStatus("⏳ Fehler – warte " + Math.max(1, wait / 60000) + " Min");
         startCountdownThread(wait, () -> {
             if (isRunning) {
-                // Erst Swipe, damit die App aktuelle Daten lädt
                 performSwipe();
             }
         });
@@ -797,7 +787,6 @@ public class OverlayService extends AccessibilityService {
             updateStatus("⏳ Warte " + Math.max(1, wait / 60000) + " Min");
             startCountdownThread(wait, () -> {
                 if (isRunning) {
-                    // Nach Wartezeit: erst Swipe, damit die App den neuen Verbrauch anzeigt
                     performSwipe();
                 }
             });
@@ -945,8 +934,21 @@ public class OverlayService extends AccessibilityService {
             updateStatus("⏹ Auto gestoppt");
         });
         btnOcrNow.setOnClickListener(v -> performScreenshotAndOcr());
-        btnSwipePlace.setOnClickListener(v -> showPlacementMarker(true));
-        btnRefillPlace.setOnClickListener(v -> showPlacementMarker(false));
+
+        // KORREKTUR: Buttons nach dem Setzen ausblenden
+        btnSwipePlace.setOnClickListener(v -> {
+            showPlacementMarker(true);
+            // Buttons ausblenden, da Position gesetzt wurde
+            btnSwipePlace.setVisibility(View.GONE);
+            btnSwipeTest.setVisibility(View.GONE);
+        });
+        btnRefillPlace.setOnClickListener(v -> {
+            showPlacementMarker(false);
+            // Buttons ausblenden, da Position gesetzt wurde
+            btnRefillPlace.setVisibility(View.GONE);
+            btnRefillTest.setVisibility(View.GONE);
+        });
+
         btnSwipeTest.setOnClickListener(v -> performSwipe());
         btnRefillTest.setOnClickListener(v -> performRefillClick());
         btnCrop.setOnClickListener(v -> startCropMode());
