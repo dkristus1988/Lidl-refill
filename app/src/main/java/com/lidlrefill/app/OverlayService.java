@@ -48,6 +48,7 @@ import com.google.mlkit.vision.text.latin.TextRecognizerOptions;
 
 import java.io.File;
 import java.io.InputStream;
+import java.io.FileOutputStream;
 import java.util.ArrayList;
 import java.util.Locale;
 import java.util.Random;
@@ -201,13 +202,17 @@ public class OverlayService extends AccessibilityService {
         Log.d(TAG, "onServiceConnected");
         if (windowManager == null) initializeResources();
 
-        AccessibilityServiceInfo info = new AccessibilityServiceInfo();
-        info.flags = AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
-                | AccessibilityServiceInfo.FLAG_REQUEST_TOUCH_EXPLORATION_MODE;
-        info.eventTypes = AccessibilityEvent.TYPES_ALL_MASK;
-        info.feedbackType = AccessibilityServiceInfo.FEEDBACK_GENERIC;
-        info.packageNames = null;
-        setServiceInfo(info);
+        // Die Fähigkeiten (Gesten und Screenshot) kommen aus
+        // accessibility_service_config.xml. Hier nicht mit einer neu
+        // erzeugten ServiceInfo überschreiben: das kann Flags verlieren.
+        AccessibilityServiceInfo info = getServiceInfo();
+        if (info == null) {
+            Log.e(TAG, "Accessibility-ServiceInfo fehlt");
+            updateStatus("❌ Accessibility-Konfiguration fehlt");
+            return;
+        }
+        Log.i(TAG, "Accessibility capabilities=" + info.getCapabilities()
+                + ", flags=" + info.flags);
 
         if (floatingView == null || !floatingView.isAttachedToWindow()) {
             createOverlay();
@@ -557,97 +562,166 @@ public class OverlayService extends AccessibilityService {
 
     // ============ SCREENSHOT & OCR (KORRIGIERT) ============
     private void performScreenshotAndOcr() {
-        if (isProcessing) return;
+        if (isProcessing) {
+            Log.d(TAG, "Screenshot übersprungen: Verarbeitung läuft bereits");
+            return;
+        }
         if (isCropMode) {
             Toast.makeText(this, "⚠️ Crop-Modus aktiv! Beende zuerst", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            updateStatus("❌ Direkter Screenshot benötigt Android 11 oder neuer");
+            isProcessing = false;
+            scheduleRetryAfterError();
             return;
         }
 
         isProcessing = true;
         screenshotTime = System.currentTimeMillis();
-        updateStatus("📸 Screenshot wird ausgelöst...");
+        lastScreenshotFile = null;
+        updateStatus("📸 Bildschirm wird aufgenommen...");
 
         final boolean wasVisible = floatingView != null && floatingView.getVisibility() == View.VISIBLE;
         if (floatingView != null) floatingView.setVisibility(View.INVISIBLE);
 
         handler.postDelayed(() -> {
-            boolean directStarted = false;
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                AccessibilityServiceInfo info = getServiceInfo();
-                int caps = info != null ? info.getCapabilities() : 0;
-                boolean hasCap = (caps & AccessibilityServiceInfo.CAPABILITY_CAN_TAKE_SCREENSHOT) != 0;
-
-                if (hasCap) {
-                    directStarted = true;
-                    try {
-                        takeScreenshot(Display.DEFAULT_DISPLAY, getMainExecutor(), new TakeScreenshotCallback() {
-                            @Override
-                            public void onSuccess(ScreenshotResult result) {
-                                if (wasVisible && floatingView != null) floatingView.setVisibility(View.VISIBLE);
-                                HardwareBuffer buffer = result.getHardwareBuffer();
-                                try {
-                                    Bitmap hardwareBitmap = Bitmap.wrapHardwareBuffer(buffer, result.getColorSpace());
-                                    if (hardwareBitmap == null) {
-                                        isProcessing = false;
-                                        updateStatus("❌ Screenshot Bitmap null");
-                                        scheduleRetryAfterError();
-                                        return;
-                                    }
-                                    Bitmap softwareBitmap = hardwareBitmap.copy(Bitmap.Config.ARGB_8888, false);
-                                    hardwareBitmap.recycle();
-                                    if (softwareBitmap == null) {
-                                        isProcessing = false;
-                                        updateStatus("❌ Screenshot Kopie fehlgeschlagen");
-                                        scheduleRetryAfterError();
-                                        return;
-                                    }
-                                    Log.d(TAG, "takeScreenshot ok: " + softwareBitmap.getWidth() + "x" + softwareBitmap.getHeight());
-                                    handleScreenshotBitmap(softwareBitmap);
-                                } catch (Exception e) {
-                                    Log.e(TAG, "takeScreenshot Verarbeitung Fehler", e);
-                                    isProcessing = false;
-                                    updateStatus("❌ Screenshot Fehler");
-                                    scheduleRetryAfterError();
-                                } finally {
-                                    buffer.close();
-                                }
-                            }
-
-                            @Override
-                            public void onFailure(int errorCode) {
-                                Log.w(TAG, "takeScreenshot Fehler " + errorCode + " → Fallback");
-                                fallbackTakeScreenshotWithFile(wasVisible);
-                            }
-                        });
-                    } catch (Exception e) {
-                        Log.e(TAG, "takeScreenshot Exception → Fallback", e);
-                        directStarted = false;
-                    }
-                }
+            AccessibilityServiceInfo info = getServiceInfo();
+            int caps = info != null ? info.getCapabilities() : 0;
+            boolean canScreenshot = (caps
+                    & AccessibilityServiceInfo.CAPABILITY_CAN_TAKE_SCREENSHOT) != 0;
+            if (!canScreenshot) {
+                restoreOverlayAfterCapture(wasVisible);
+                isProcessing = false;
+                updateStatus("❌ Screenshot-Fähigkeit fehlt. Accessibility-Dienst aus/an schalten.");
+                Log.e(TAG, "CAPABILITY_CAN_TAKE_SCREENSHOT fehlt; capabilities=" + caps);
+                scheduleRetryAfterError();
+                return;
             }
-            if (!directStarted) {
-                fallbackTakeScreenshotWithFile(wasVisible);
+
+            try {
+                takeScreenshot(Display.DEFAULT_DISPLAY, getMainExecutor(), new TakeScreenshotCallback() {
+                    @Override
+                    public void onSuccess(ScreenshotResult result) {
+                        Bitmap softwareBitmap = null;
+                        HardwareBuffer buffer = result.getHardwareBuffer();
+                        try {
+                            Bitmap hardwareBitmap = Bitmap.wrapHardwareBuffer(buffer, result.getColorSpace());
+                            if (hardwareBitmap == null) {
+                                throw new IllegalStateException("HardwareBitmap ist null");
+                            }
+                            softwareBitmap = hardwareBitmap.copy(Bitmap.Config.ARGB_8888, false);
+                            hardwareBitmap.recycle();
+                            if (softwareBitmap == null) {
+                                throw new IllegalStateException("Screenshot konnte nicht kopiert werden");
+                            }
+                            Log.i(TAG, "Screenshot aufgenommen: "
+                                    + softwareBitmap.getWidth() + "x" + softwareBitmap.getHeight());
+                        } catch (Exception e) {
+                            Log.e(TAG, "Screenshot konnte nicht verarbeitet werden", e);
+                        } finally {
+                            if (buffer != null) buffer.close();
+                            restoreOverlayAfterCapture(wasVisible);
+                        }
+
+                        if (softwareBitmap == null) {
+                            isProcessing = false;
+                            updateStatus("❌ Screenshot-Bild konnte nicht erstellt werden");
+                            scheduleRetryAfterError();
+                            return;
+                        }
+                        handleScreenshotBitmap(softwareBitmap);
+                    }
+
+                    @Override
+                    public void onFailure(int errorCode) {
+                        restoreOverlayAfterCapture(wasVisible);
+                        isProcessing = false;
+                        Log.e(TAG, "takeScreenshot fehlgeschlagen. Android errorCode=" + errorCode);
+                        updateStatus("❌ Android-Screenshot fehlgeschlagen (" + errorCode + ")");
+                        scheduleRetryAfterError();
+                    }
+                });
+            } catch (Exception e) {
+                restoreOverlayAfterCapture(wasVisible);
+                isProcessing = false;
+                Log.e(TAG, "takeScreenshot Aufruf fehlgeschlagen", e);
+                updateStatus("❌ Screenshot-Aufruf fehlgeschlagen");
+                scheduleRetryAfterError();
             }
         }, HIDE_BEFORE_SCREENSHOT_DELAY);
     }
 
-    private void fallbackTakeScreenshotWithFile(boolean wasVisible) {
-        Log.d(TAG, "Fallback: GLOBAL_ACTION_TAKE_SCREENSHOT + 10s Dateisuche");
-        updateStatus("📸 Screenshot (Fallback, warte 10s)...");
-        performGlobalAction(GLOBAL_ACTION_TAKE_SCREENSHOT);
+    private void restoreOverlayAfterCapture(boolean wasVisible) {
+        if (wasVisible && floatingView != null) {
+            floatingView.setVisibility(View.VISIBLE);
+        }
+    }
 
-        startCountdownThread(SCREENSHOT_SAVE_DELAY, () -> {
-            if (wasVisible && floatingView != null) floatingView.setVisibility(View.VISIBLE);
+    // Speichert den aufgenommenen Bildschirm im privaten App-Bilderordner.
+    // Dafür sind weder READ_MEDIA_IMAGES noch MANAGE_EXTERNAL_STORAGE nötig.
+    private File saveScreenshotToAppStorage(Bitmap bitmap) {
+        File picturesDir = getExternalFilesDir(Environment.DIRECTORY_PICTURES);
+        if (picturesDir == null) picturesDir = getFilesDir();
+        if (!picturesDir.exists() && !picturesDir.mkdirs()) {
+            Log.e(TAG, "Screenshot-Ordner konnte nicht angelegt werden: "
+                    + picturesDir.getAbsolutePath());
+            return null;
+        }
+
+        File output = new File(picturesDir, "LidlRefill_" + screenshotTime + ".png");
+        try (FileOutputStream stream = new FileOutputStream(output)) {
+            if (!bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream)) {
+                throw new IllegalStateException("PNG-Komprimierung fehlgeschlagen");
+            }
+            stream.flush();
+            Log.i(TAG, "Screenshot gespeichert: " + output.getAbsolutePath());
+            return output;
+        } catch (Exception e) {
+            Log.e(TAG, "Screenshot speichern fehlgeschlagen", e);
+            return null;
+        }
+    }
+
+    private void fallbackTakeScreenshotWithFile(boolean wasVisible) {
+        // Nur für ältere Android-Versionen; auf Android 11+ wird der
+        // direkte Accessibility-Screenshot verwendet.
+        Log.w(TAG, "Fallback: GLOBAL_ACTION_TAKE_SCREENSHOT");
+        updateStatus("📸 Screenshot-Fallback – warte auf Bilddatei...");
+        boolean accepted = performGlobalAction(GLOBAL_ACTION_TAKE_SCREENSHOT);
+        if (!accepted) {
+            restoreOverlayAfterCapture(wasVisible);
+            isProcessing = false;
+            updateStatus("❌ Android hat den Screenshot-Fallback abgelehnt");
+            scheduleRetryAfterError();
+            return;
+        }
+        handler.postDelayed(() -> {
+            restoreOverlayAfterCapture(wasVisible);
             findScreenshotInAllFolders(1);
-        });
+        }, SCREENSHOT_SAVE_DELAY);
     }
 
     private void handleScreenshotBitmap(Bitmap fullBitmap) {
+        if (fullBitmap == null) {
+            isProcessing = false;
+            updateStatus("❌ Screenshot-Bild ist leer");
+            scheduleRetryAfterError();
+            return;
+        }
+
+        // Screenshot vor OCR sichern, damit die Aufnahme auch nach OCR-Fehlern
+        // zur Diagnose erhalten bleibt.
+        lastScreenshotFile = saveScreenshotToAppStorage(fullBitmap);
+        if (lastScreenshotFile == null) {
+            Log.w(TAG, "Screenshot wurde nicht dauerhaft gespeichert; OCR läuft mit Bitmap weiter");
+        }
+
         Bitmap cropped = createPartialScreenshot(fullBitmap);
         fullBitmap.recycle();
         if (cropped == null) {
             isProcessing = false;
-            updateStatus("❌ Cropping fehlgeschlagen");
+            updateStatus("❌ OCR-Ausschnitt ungültig – Crop-Bereich prüfen");
             scheduleRetryAfterError();
             return;
         }
@@ -663,12 +737,12 @@ public class OverlayService extends AccessibilityService {
                     MediaStore.Images.Media.DISPLAY_NAME,
                     MediaStore.Images.Media.DATE_MODIFIED
             };
-            long minSec = Math.max(0, (screenshotTime / 1000) - 20);
-            String selection = MediaStore.Images.Media.DATE_MODIFIED + " >= ? AND ("
-                    + "LOWER(" + MediaStore.Images.Media.DISPLAY_NAME + ") LIKE '%screenshot%' OR "
-                    + "LOWER(" + MediaStore.Images.Media.DISPLAY_NAME + ") LIKE '%bildschirm%')";
+            // Nicht auf bestimmte Dateinamen vertrauen: Hersteller verwenden
+            // z.B. Screenshot_, Bildschirmfoto_ oder lokalisierte Namen.
+            long minSec = Math.max(0, (screenshotTime / 1000) - 3);
+            String selection = MediaStore.Images.Media.DATE_ADDED + " >= ?";
             String[] selectionArgs = { String.valueOf(minSec) };
-            String sortOrder = MediaStore.Images.Media.DATE_MODIFIED + " DESC";
+            String sortOrder = MediaStore.Images.Media.DATE_ADDED + " DESC";
 
             try (Cursor cursor = getContentResolver().query(
                     collection, projection, selection, selectionArgs, sortOrder)) {
@@ -725,7 +799,8 @@ public class OverlayService extends AccessibilityService {
         }
 
         if (latestFile == null) {
-            startCountdownThread(1000, () -> findScreenshotInAllFolders(attempt + 1));
+            // Polling darf den eigentlichen Overlay-Countdown nicht ersetzen.
+            handler.postDelayed(() -> findScreenshotInAllFolders(attempt + 1), 1000);
             return;
         }
 
@@ -746,10 +821,16 @@ public class OverlayService extends AccessibilityService {
             if (!cropSet) {
                 return fullScreenshot.copy(Bitmap.Config.ARGB_8888, false);
             }
-            int left = Math.max(0, Math.min(cropLeft, fullScreenshot.getWidth() - 10));
-            int top = Math.max(0, Math.min(cropTop, fullScreenshot.getHeight() - 10));
-            int right = Math.min(fullScreenshot.getWidth(), Math.max(cropRight, left + 50));
-            int bottom = Math.min(fullScreenshot.getHeight(), Math.max(cropBottom, top + 50));
+            // Gespeicherte Crop-Koordinaten stammen von der Displaygröße.
+            // Die Screenshot-Bitmap kann eine abweichende Pixelauflösung haben.
+            float scaleX = screenWidth > 0
+                    ? (float) fullScreenshot.getWidth() / (float) screenWidth : 1f;
+            float scaleY = screenHeight > 0
+                    ? (float) fullScreenshot.getHeight() / (float) screenHeight : 1f;
+            int left = Math.max(0, Math.min(Math.round(cropLeft * scaleX), fullScreenshot.getWidth() - 10));
+            int top = Math.max(0, Math.min(Math.round(cropTop * scaleY), fullScreenshot.getHeight() - 10));
+            int right = Math.min(fullScreenshot.getWidth(), Math.max(Math.round(cropRight * scaleX), left + 50));
+            int bottom = Math.min(fullScreenshot.getHeight(), Math.max(Math.round(cropBottom * scaleY), top + 50));
             if (right - left < 50 || bottom - top < 50) return null;
             return Bitmap.createBitmap(fullScreenshot, left, top, right - left, bottom - top);
         } catch (Exception e) {
@@ -789,10 +870,8 @@ public class OverlayService extends AccessibilityService {
                     Double volume = parseVolume(resultText);
                     isProcessing = false;
 
-                    if (lastScreenshotFile != null && lastScreenshotFile.exists()) {
-                        lastScreenshotFile.delete();
-                        lastScreenshotFile = null;
-                    }
+                    // Den letzten Screenshot absichtlich behalten:
+                    // er wird für Diagnose und manuelle Kontrolle benötigt.
 
                     if (volume != null) {
                         lastDetectedVolume = volume;
