@@ -3,8 +3,10 @@ package com.lidlrefill.app;
 import android.accessibilityservice.AccessibilityService;
 import android.accessibilityservice.AccessibilityServiceInfo;
 import android.accessibilityservice.GestureDescription;
+import android.content.ContentUris;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.database.Cursor;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
@@ -15,11 +17,14 @@ import android.graphics.PixelFormat;
 import android.graphics.Point;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.hardware.HardwareBuffer;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
 import android.preference.PreferenceManager;
+import android.provider.MediaStore;
 import android.provider.Settings;
 import android.util.Log;
 import android.util.TypedValue;
@@ -42,7 +47,9 @@ import com.google.mlkit.vision.text.TextRecognizer;
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions;
 
 import java.io.File;
+import java.io.InputStream;
 import java.util.ArrayList;
+import java.util.Locale;
 import java.util.Random;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -123,6 +130,11 @@ public class OverlayService extends AccessibilityService {
     private Handler handler = new Handler(Looper.getMainLooper());
     private Random random = new Random();
 
+    // ============ COUNTDOWN ============
+    private Runnable countdownRunnable = null;
+    private long countdownEndTime = 0;
+    private int countdownGeneration = 0;
+
     // ============ OCR ============
     private TextRecognizer textRecognizer;
     private File[] screenshotFolders;
@@ -130,7 +142,7 @@ public class OverlayService extends AccessibilityService {
     // ============ ZEITEN ============
     private static final long WAIT_AFTER_REFILL_CLICK = 5000;
     private static final long WAIT_AFTER_SWIPE = 10000;
-    private static final long SCREENSHOT_SAVE_DELAY = 10000; // Fallback für API < 30
+    private static final long SCREENSHOT_SAVE_DELAY = 10000;
     private static final long HIDE_BEFORE_SCREENSHOT_DELAY = 350;
     private static final long WAIT_AFTER_REFILL_LONG_MIN = 3 * 60 * 1000;
     private static final long WAIT_AFTER_REFILL_LONG_MAX = 5 * 60 * 1000;
@@ -147,6 +159,7 @@ public class OverlayService extends AccessibilityService {
         initializeResources();
         createOverlay();
         updateStatus("● Bereit");
+        updateCountdown("⏱ Warte: --:--");
     }
 
     private void initializeResources() {
@@ -200,11 +213,12 @@ public class OverlayService extends AccessibilityService {
             createOverlay();
         }
         isScreenshotReady = true;
-        updateStatus("✅ Screenshot bereit");
+        updateStatus("✅ Bereit");
     }
 
     @Override
     public boolean onUnbind(Intent intent) {
+        cancelCountdown();
         handler.removeCallbacksAndMessages(null);
         cropAutoCloseHandler.removeCallbacksAndMessages(null);
         return true;
@@ -212,6 +226,7 @@ public class OverlayService extends AccessibilityService {
 
     @Override
     public void onDestroy() {
+        cancelCountdown();
         handler.removeCallbacksAndMessages(null);
         cropAutoCloseHandler.removeCallbacksAndMessages(null);
         removeCropFrame();
@@ -540,25 +555,12 @@ public class OverlayService extends AccessibilityService {
         }, handler);
     }
 
-    // ============ SCREENSHOT & OCR ============
+    // ============ SCREENSHOT & OCR (immer ausführen) ============
     private void performScreenshotAndOcr() {
         if (isProcessing) return;
-        if (!isScreenshotReady) {
-            Toast.makeText(this, "⚠️ Screenshot noch nicht bereit", Toast.LENGTH_SHORT).show();
-            return;
-        }
         if (isCropMode) {
             Toast.makeText(this, "⚠️ Crop-Modus aktiv! Beende zuerst", Toast.LENGTH_SHORT).show();
             return;
-        }
-
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            AccessibilityServiceInfo info = getServiceInfo();
-            if (info != null && (info.capabilities & AccessibilityServiceInfo.CAPABILITY_CAN_TAKE_SCREENSHOT) == 0) {
-                updateStatus("❌ Screenshot-Berechtigung fehlt in XML");
-                Toast.makeText(this, "❌ canTakeScreenshot fehlt – Dienst neu aktivieren!", Toast.LENGTH_LONG).show();
-                return;
-            }
         }
 
         isProcessing = true;
@@ -569,53 +571,74 @@ public class OverlayService extends AccessibilityService {
         if (floatingView != null) floatingView.setVisibility(View.INVISIBLE);
 
         handler.postDelayed(() -> {
+            boolean directStarted = false;
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                takeScreenshot(Display.DEFAULT_DISPLAY, getMainExecutor(), new TakeScreenshotCallback() {
-                    @Override
-                    public void onSuccess(ScreenshotResult result) {
-                        if (wasVisible && floatingView != null) floatingView.setVisibility(View.VISIBLE);
+                AccessibilityServiceInfo info = getServiceInfo();
+                boolean hasCap = info != null
+                        && (info.capabilities & AccessibilityServiceInfo.CAPABILITY_CAN_TAKE_SCREENSHOT) != 0;
+                if (hasCap) {
+                    directStarted = true;
+                    try {
+                        takeScreenshot(Display.DEFAULT_DISPLAY, getMainExecutor(), new TakeScreenshotCallback() {
+                            @Override
+                            public void onSuccess(ScreenshotResult result) {
+                                if (wasVisible && floatingView != null) floatingView.setVisibility(View.VISIBLE);
+                                HardwareBuffer buffer = result.getHardwareBuffer();
+                                try {
+                                    Bitmap hardwareBitmap = Bitmap.wrapHardwareBuffer(buffer, result.getColorSpace());
+                                    if (hardwareBitmap == null) {
+                                        isProcessing = false;
+                                        updateStatus("❌ Screenshot Bitmap null");
+                                        scheduleRetryAfterError();
+                                        return;
+                                    }
+                                    Bitmap softwareBitmap = hardwareBitmap.copy(Bitmap.Config.ARGB_8888, false);
+                                    hardwareBitmap.recycle();
+                                    if (softwareBitmap == null) {
+                                        isProcessing = false;
+                                        updateStatus("❌ Screenshot Kopie fehlgeschlagen");
+                                        scheduleRetryAfterError();
+                                        return;
+                                    }
+                                    Log.d(TAG, "takeScreenshot ok: " + softwareBitmap.getWidth() + "x" + softwareBitmap.getHeight());
+                                    handleScreenshotBitmap(softwareBitmap);
+                                } catch (Exception e) {
+                                    Log.e(TAG, "takeScreenshot Verarbeitung Fehler", e);
+                                    isProcessing = false;
+                                    updateStatus("❌ Screenshot Fehler");
+                                    scheduleRetryAfterError();
+                                } finally {
+                                    buffer.close();
+                                }
+                            }
 
-                        Bitmap hardwareBitmap = Bitmap.wrapHardwareBuffer(
-                                result.getHardwareBuffer(), result.getColorSpace());
-                        if (hardwareBitmap == null) {
-                            result.getHardwareBuffer().close();
-                            isProcessing = false;
-                            updateStatus("❌ Screenshot Bitmap null");
-                            scheduleRetryAfterError();
-                            return;
-                        }
-
-                        Bitmap softwareBitmap = hardwareBitmap.copy(Bitmap.Config.ARGB_8888, false);
-                        hardwareBitmap.recycle();
-                        result.getHardwareBuffer().close();
-
-                        if (softwareBitmap == null) {
-                            isProcessing = false;
-                            updateStatus("❌ Screenshot Kopie fehlgeschlagen");
-                            scheduleRetryAfterError();
-                            return;
-                        }
-
-                        Log.d(TAG, "takeScreenshot ok: " + softwareBitmap.getWidth() + "x" + softwareBitmap.getHeight());
-                        handleScreenshotBitmap(softwareBitmap);
+                            @Override
+                            public void onFailure(int errorCode) {
+                                Log.w(TAG, "takeScreenshot Fehler " + errorCode + " → Fallback");
+                                fallbackTakeScreenshotWithFile(wasVisible);
+                            }
+                        });
+                    } catch (Exception e) {
+                        Log.e(TAG, "takeScreenshot Exception → Fallback", e);
+                        directStarted = false;
                     }
-
-                    @Override
-                    public void onFailure(int errorCode) {
-                        if (wasVisible && floatingView != null) floatingView.setVisibility(View.VISIBLE);
-                        isProcessing = false;
-                        updateStatus("❌ takeScreenshot Fehler: " + errorCode);
-                        scheduleRetryAfterError();
-                    }
-                });
-            } else {
-                performGlobalAction(GLOBAL_ACTION_TAKE_SCREENSHOT);
-                startCountdownThread(SCREENSHOT_SAVE_DELAY, () -> {
-                    if (wasVisible && floatingView != null) floatingView.setVisibility(View.VISIBLE);
-                    findScreenshotInAllFolders(1);
-                });
+                }
+            }
+            if (!directStarted) {
+                fallbackTakeScreenshotWithFile(wasVisible);
             }
         }, HIDE_BEFORE_SCREENSHOT_DELAY);
+    }
+
+    private void fallbackTakeScreenshotWithFile(boolean wasVisible) {
+        Log.d(TAG, "Fallback: GLOBAL_ACTION_TAKE_SCREENSHOT + 10s Dateisuche");
+        updateStatus("📸 Screenshot (Fallback, warte 10s)...");
+        performGlobalAction(GLOBAL_ACTION_TAKE_SCREENSHOT);
+
+        startCountdownThread(SCREENSHOT_SAVE_DELAY, () -> {
+            if (wasVisible && floatingView != null) floatingView.setVisibility(View.VISIBLE);
+            findScreenshotInAllFolders(1);
+        });
     }
 
     private void handleScreenshotBitmap(Bitmap fullBitmap) {
@@ -630,6 +653,42 @@ public class OverlayService extends AccessibilityService {
         performOcrOnBitmap(cropped);
     }
 
+    // ============ MEDIASTORE-SUCHE (zuverlässig unter Android 11+) ============
+    private Bitmap tryLoadScreenshotFromMediaStore() {
+        try {
+            Uri collection = MediaStore.Images.Media.EXTERNAL_CONTENT_URI;
+            String[] projection = {
+                    MediaStore.Images.Media._ID,
+                    MediaStore.Images.Media.DISPLAY_NAME,
+                    MediaStore.Images.Media.DATE_MODIFIED
+            };
+            long minSec = Math.max(0, (screenshotTime / 1000) - 20);
+            String selection = MediaStore.Images.Media.DATE_MODIFIED + " >= ? AND ("
+                    + "LOWER(" + MediaStore.Images.Media.DISPLAY_NAME + ") LIKE '%screenshot%' OR "
+                    + "LOWER(" + MediaStore.Images.Media.DISPLAY_NAME + ") LIKE '%bildschirm%')";
+            String[] selectionArgs = { String.valueOf(minSec) };
+            String sortOrder = MediaStore.Images.Media.DATE_MODIFIED + " DESC";
+
+            try (Cursor cursor = getContentResolver().query(
+                    collection, projection, selection, selectionArgs, sortOrder)) {
+                if (cursor != null && cursor.moveToFirst()) {
+                    long id = cursor.getLong(cursor.getColumnIndexOrThrow(MediaStore.Images.Media._ID));
+                    String name = cursor.getString(cursor.getColumnIndexOrThrow(MediaStore.Images.Media.DISPLAY_NAME));
+                    Uri uri = ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, id);
+                    Log.d(TAG, "MediaStore Screenshot: " + name + " → " + uri);
+                    try (InputStream is = getContentResolver().openInputStream(uri)) {
+                        if (is != null) {
+                            return BitmapFactory.decodeStream(is);
+                        }
+                    }
+                }
+            }
+        } catch (Exception e) {
+            Log.e(TAG, "MediaStore Suche Fehler", e);
+        }
+        return null;
+    }
+
     private void findScreenshotInAllFolders(int attempt) {
         if (!isProcessing) return;
         if (attempt > 20) {
@@ -639,6 +698,14 @@ public class OverlayService extends AccessibilityService {
             return;
         }
 
+        // 1. MediaStore versuchen
+        Bitmap mediaBitmap = tryLoadScreenshotFromMediaStore();
+        if (mediaBitmap != null) {
+            handleScreenshotBitmap(mediaBitmap);
+            return;
+        }
+
+        // 2. Datei-Ordner durchsuchen
         File latestFile = null;
         long latestTime = 0;
         for (File folder : screenshotFolders) {
@@ -651,7 +718,7 @@ public class OverlayService extends AccessibilityService {
             if (files == null) continue;
             for (File file : files) {
                 long mod = file.lastModified();
-                if (mod >= screenshotTime - 5000 && mod > latestTime) {
+                if (mod >= screenshotTime - 15000 && mod > latestTime) {
                     latestTime = mod;
                     latestFile = file;
                 }
@@ -664,6 +731,7 @@ public class OverlayService extends AccessibilityService {
         }
 
         lastScreenshotFile = latestFile;
+        Log.d(TAG, "Screenshot Datei gefunden: " + latestFile.getAbsolutePath());
         Bitmap fullBitmap = BitmapFactory.decodeFile(latestFile.getAbsolutePath());
         if (fullBitmap == null) {
             isProcessing = false;
@@ -730,8 +798,8 @@ public class OverlayService extends AccessibilityService {
                     if (volume != null) {
                         lastDetectedVolume = volume;
                         updateConsumptionHistory(volume);
-                        updateOcrResult(" " + String.format("%.2f", volume) + " GB");
-                        updateStatus("✅ " + String.format("%.2f", volume) + " GB");
+                        updateOcrResult(" " + String.format(Locale.US, "%.2f", volume) + " GB");
+                        updateStatus("✅ " + String.format(Locale.US, "%.2f", volume) + " GB");
                         handleVolumeCheck(volume);
                     } else {
                         lastDetectedVolume = 0.0;
@@ -842,14 +910,45 @@ public class OverlayService extends AccessibilityService {
         }
     }
 
+    // ============ COUNTDOWN (läuft sekündlich) ============
     private void startCountdownThread(long waitTimeMs, Runnable onFinish) {
-        long totalSecs = waitTimeMs / 1000;
+        cancelCountdown();
+        final int myGeneration = ++countdownGeneration;
+        countdownEndTime = System.currentTimeMillis() + waitTimeMs;
+
+        updateCountdownFromRemaining(waitTimeMs);
+
+        countdownRunnable = new Runnable() {
+            @Override
+            public void run() {
+                if (myGeneration != countdownGeneration) return;
+                long remaining = countdownEndTime - System.currentTimeMillis();
+                if (remaining <= 0) {
+                    updateCountdown("⏱ Warte: 0:00");
+                    countdownRunnable = null;
+                    if (onFinish != null) onFinish.run();
+                } else {
+                    updateCountdownFromRemaining(remaining);
+                    handler.postDelayed(this, 1000);
+                }
+            }
+        };
+        handler.postDelayed(countdownRunnable, 1000);
+    }
+
+    private void updateCountdownFromRemaining(long remainingMs) {
+        long totalSecs = Math.max(0, (remainingMs + 999) / 1000);
         long mins = totalSecs / 60;
         long secs = totalSecs % 60;
-        updateCountdown(String.format("⏱ Warte: %d:%02d", mins, secs));
-        handler.postDelayed(() -> {
-            if (onFinish != null) onFinish.run();
-        }, waitTimeMs);
+        updateCountdown(String.format(Locale.US, "⏱ Warte: %d:%02d", mins, secs));
+    }
+
+    private void cancelCountdown() {
+        countdownGeneration++;
+        if (countdownRunnable != null) {
+            handler.removeCallbacks(countdownRunnable);
+            countdownRunnable = null;
+        }
     }
 
     // ============ UI ============
@@ -981,6 +1080,7 @@ public class OverlayService extends AccessibilityService {
         });
         btnStopAuto.setOnClickListener(v -> {
             isRunning = false;
+            cancelCountdown();
             handler.removeCallbacksAndMessages(null);
             updateStatus("⏹ Auto gestoppt");
         });
@@ -1017,6 +1117,7 @@ public class OverlayService extends AccessibilityService {
             finishPlacement(false);
         }
         placementMode = mode;
+        cancelCountdown();
 
         if (panel != null) panel.setVisibility(View.GONE);
 
@@ -1276,6 +1377,7 @@ public class OverlayService extends AccessibilityService {
 
     private void stopAutoAndClose() {
         isRunning = false;
+        cancelCountdown();
         handler.removeCallbacksAndMessages(null);
         finishPlacement(false);
         closeCropMode();
@@ -1304,7 +1406,7 @@ public class OverlayService extends AccessibilityService {
     }
 
     private void updateRate() {
-        if (tvRate != null) tvRate.setText(String.format("Rate: %.2f GB/Min", averageConsumptionRate));
+        if (tvRate != null) tvRate.setText(String.format(Locale.US, "Rate: %.2f GB/Min", averageConsumptionRate));
     }
 
     // ============ POSITIONEN LADEN ============
