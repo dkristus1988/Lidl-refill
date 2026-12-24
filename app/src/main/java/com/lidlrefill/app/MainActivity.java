@@ -1,6 +1,8 @@
 package com.lidlrefill.app;
 
 import android.Manifest;
+import android.accessibilityservice.AccessibilityServiceInfo;
+import android.content.ComponentName;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.net.Uri;
@@ -86,14 +88,8 @@ public class MainActivity extends AppCompatActivity {
 
     private void requestStoragePermission() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            if (!Environment.isExternalStorageManager()) {
-                Intent intent = new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION);
-                intent.setData(Uri.parse("package:" + getPackageName()));
-                startActivityForResult(intent, MANAGE_STORAGE_REQUEST);
-            } else {
-                Toast.makeText(this, "✅ Speicherzugriff bereits gewährt!", Toast.LENGTH_SHORT).show();
-                requestAccessibilityPermission();
-            }
+            Toast.makeText(this, "✅ App-interner Screenshot-Speicher benötigt keine Zusatzberechtigung.", Toast.LENGTH_SHORT).show();
+            requestAccessibilityPermission();
         } else {
             if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_EXTERNAL_STORAGE)
                     != PackageManager.PERMISSION_GRANTED) {
@@ -108,8 +104,7 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void requestAccessibilityPermission() {
-        AccessibilityManager am = (AccessibilityManager) getSystemService(ACCESSIBILITY_SERVICE);
-        if (am == null || !am.isEnabled()) {
+        if (!isOurAccessibilityServiceEnabled()) {
             Intent intent = new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS);
             startActivityForResult(intent, ACCESSIBILITY_PERMISSION_REQUEST);
         } else {
@@ -120,7 +115,7 @@ public class MainActivity extends AppCompatActivity {
 
     private boolean hasStoragePermission() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            return Environment.isExternalStorageManager();
+            return true;
         } else {
             return ContextCompat.checkSelfPermission(this, Manifest.permission.READ_EXTERNAL_STORAGE)
                     == PackageManager.PERMISSION_GRANTED;
@@ -135,11 +130,12 @@ public class MainActivity extends AppCompatActivity {
         status.append(overlayOk ? "✅" : "❌").append(" 1. Overlay (Fenster einblenden)\n");
 
         boolean storageOk = hasStoragePermission();
-        status.append(storageOk ? "✅" : "❌").append(" 2. Speicherzugriff (Screenshots)\n");
+        status.append(storageOk ? "✅" : "❌").append(Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
+                ? " 2. Screenshot-Speicher (App-intern)\n"
+                : " 2. Speicherzugriff (Screenshots)\n");
 
-        AccessibilityManager am = (AccessibilityManager) getSystemService(ACCESSIBILITY_SERVICE);
-        boolean accOk = am != null && am.isEnabled();
-        status.append(accOk ? "✅" : "❌").append(" 3. Accessibility (Sonderfunktionen)\n");
+        boolean accOk = isOurAccessibilityServiceEnabled();
+        status.append(accOk ? "✅" : "❌").append(" 3. Lidl-ReFill Accessibility-Dienst\n");
 
         tvPermissionStatus.setText(status.toString());
     }
@@ -156,9 +152,8 @@ public class MainActivity extends AppCompatActivity {
             missing.append("❌ Speicherzugriff fehlt\n");
             allOk = false;
         }
-        AccessibilityManager am = (AccessibilityManager) getSystemService(ACCESSIBILITY_SERVICE);
-        if (am == null || !am.isEnabled()) {
-            missing.append("❌ Accessibility fehlt\n");
+        if (!isOurAccessibilityServiceEnabled()) {
+            missing.append("❌ Lidl-ReFill Accessibility-Dienst fehlt\n");
             allOk = false;
         }
 
@@ -174,13 +169,31 @@ public class MainActivity extends AppCompatActivity {
         return allOk;
     }
 
-    private void startOverlayService() {
-        Intent intent = new Intent(this, OverlayService.class);
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            startForegroundService(intent);
-        } else {
-            startService(intent);
+    private boolean isOurAccessibilityServiceEnabled() {
+        AccessibilityManager manager =
+                (AccessibilityManager) getSystemService(ACCESSIBILITY_SERVICE);
+        if (manager == null) return false;
+
+        ComponentName expected = new ComponentName(this, OverlayService.class);
+        for (AccessibilityServiceInfo service :
+                manager.getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK)) {
+            if (service.getResolveInfo() != null
+                    && service.getResolveInfo().serviceInfo != null) {
+                String packageName = service.getResolveInfo().serviceInfo.packageName;
+                String className = service.getResolveInfo().serviceInfo.name;
+                if (getPackageName().equals(packageName)
+                        && expected.getClassName().equals(className)) {
+                    return true;
+                }
+            }
         }
+        return false;
+    }
+
+    private void startOverlayService() {
+        // AccessibilityService wird vom Android-System gebunden.
+        Intent intent = new Intent(this, OverlayService.class);
+        startService(intent);
         Toast.makeText(this, "🚀 Overlay gestartet!", Toast.LENGTH_LONG).show();
     }
 
