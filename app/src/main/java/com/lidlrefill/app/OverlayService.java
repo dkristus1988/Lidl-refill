@@ -13,6 +13,7 @@ import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.PixelFormat;
 import android.graphics.Point;
+import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
 import android.os.Environment;
@@ -52,10 +53,16 @@ public class OverlayService extends AccessibilityService {
     private WindowManager windowManager;
     private FrameLayout floatingView;
     private LinearLayout panel;
+    private LinearLayout placementBar;
     private TextView tvStatus, tvCountdown, tvCycle, tvOcrResult, tvRate;
     private Button btnSwipePlace, btnRefillPlace, btnOcrNow;
     private Button btnSwipeTest, btnRefillTest, btnStopAuto, btnStartAuto;
     private Button btnClose, btnCrop;
+
+    // ============ PLACEMENT ============
+    private enum PlacementMode { NONE, SWIPE, REFILL }
+    private PlacementMode placementMode = PlacementMode.NONE;
+    private View swipeStartMarker, swipeEndMarker, refillMarker;
 
     // ============ PREFERENCES ============
     private SharedPreferences prefs;
@@ -109,9 +116,6 @@ public class OverlayService extends AccessibilityService {
     private boolean swipePlaced = false;
     private boolean refillPlaced = false;
 
-    // ============ VISUAL HELPERS ============
-    private View swipeStartVisual, swipeEndVisual, refillVisual;
-
     // ============ HANDLER & RANDOM ============
     private Handler handler = new Handler(Looper.getMainLooper());
     private Random random = new Random();
@@ -121,15 +125,14 @@ public class OverlayService extends AccessibilityService {
     private File[] screenshotFolders;
 
     // ============ ZEITEN ============
-    private static final long WAIT_AFTER_REFILL_CLICK = 5000;
-    private static final long WAIT_AFTER_SWIPE = 10000;
+    private static final long WAIT_AFTER_REFILL_CLICK = 5000;          // 5 s nach Refill-Klick
+    private static final long WAIT_AFTER_SWIPE = 10000;                // 10 s nach Swipe
+    private static final long SCREENSHOT_SAVE_DELAY = 10000;           // 10 s nach Screenshot-Auslösung
+    private static final long HIDE_BEFORE_SCREENSHOT_DELAY = 400;      // 0,4 s Overlay ausblenden vor Screenshot
     private static final long WAIT_AFTER_REFILL_LONG_MIN = 3 * 60 * 1000;
     private static final long WAIT_AFTER_REFILL_LONG_MAX = 5 * 60 * 1000;
     private static final long WAIT_OCR_ERROR_MIN = 3 * 60 * 1000;
     private static final long WAIT_OCR_ERROR_MAX = 5 * 60 * 1000;
-
-    // NEU: Wartezeit nach Screenshot-Auslösung (vorher 5s, jetzt 8s)
-    private static final long WAIT_FOR_SCREENSHOT_FILE = 8000;
 
     private static final double REFILL_THRESHOLD = 0.30;
     private static final double MIN_CONSUMPTION_RATE = 0.04;
@@ -164,10 +167,12 @@ public class OverlayService extends AccessibilityService {
         screenshotFolders = new File[]{
                 new File(Environment.getExternalStorageDirectory(), "Pictures/Screenshots"),
                 new File(Environment.getExternalStorageDirectory(), "DCIM/Screenshots"),
-                new File(Environment.getExternalStorageDirectory(), "Download"),
+                new File(Environment.getExternalStorageDirectory(), "Screenshots"),
                 new File(Environment.getExternalStorageDirectory(), "Pictures"),
+                new File(Environment.getExternalStorageDirectory(), "DCIM"),
+                new File(Environment.getExternalStorageDirectory(), "Download"),
                 Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES),
-                new File(Environment.getExternalStorageDirectory(), "DCIM")
+                Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DCIM)
         };
     }
 
@@ -208,9 +213,7 @@ public class OverlayService extends AccessibilityService {
             try { windowManager.removeView(cropOverlayView); } catch (Exception ignored) {}
             cropOverlayView = null;
         }
-        if (swipeStartVisual != null) { try { windowManager.removeView(swipeStartVisual); } catch (Exception ignored) {} }
-        if (swipeEndVisual != null) { try { windowManager.removeView(swipeEndVisual); } catch (Exception ignored) {} }
-        if (refillVisual != null) { try { windowManager.removeView(refillVisual); } catch (Exception ignored) {} }
+        removeAllPlacementViews();
         if (floatingView != null) {
             try { windowManager.removeView(floatingView); } catch (Exception ignored) {}
             floatingView = null;
@@ -234,10 +237,10 @@ public class OverlayService extends AccessibilityService {
             cropSet = true;
         } else {
             cropSet = false;
-            cropLeft = screenWidth / 4;
-            cropTop = screenHeight / 4;
-            cropRight = screenWidth * 3 / 4;
-            cropBottom = screenHeight * 2 / 3;
+            cropLeft = (int)(screenWidth * 0.05f);
+            cropTop = (int)(screenHeight * 0.10f);
+            cropRight = (int)(screenWidth * 0.95f);
+            cropBottom = (int)(screenHeight * 0.85f);
         }
     }
 
@@ -432,8 +435,7 @@ public class OverlayService extends AccessibilityService {
         }
     }
 
-    // ============ KORRIGIERTE MENSCHLICHE GESTEN ============
-
+    // ============ MENSCHLICHE GESTEN ============
     private Path buildHumanSwipePath(float sx, float sy, float ex, float ey) {
         Path path = new Path();
         path.moveTo(sx, sy);
@@ -456,11 +458,16 @@ public class OverlayService extends AccessibilityService {
         return path;
     }
 
-    // ============ KORRIGIERTER SWIPE ============
     private void performSwipe() {
-        if (!swipePlaced || (swipeStart.x == 0 && swipeStart.y == 0)) {
+        if (!swipePlaced || (swipeStart.x == 0 && swipeStart.y == 0) || (swipeEnd.x == 0 && swipeEnd.y == 0)) {
             Log.w(TAG, "Swipe-Position nicht gesetzt");
-            Toast.makeText(this, "⚠️ Bitte zuerst Swipe-Position setzen", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, "⚠️ Bitte zuerst Swipe-Start und -Ende setzen", Toast.LENGTH_SHORT).show();
+            return;
+        }
+
+        float dist = (float) Math.hypot(swipeEnd.x - swipeStart.x, swipeEnd.y - swipeStart.y);
+        if (dist < 80f) {
+            Toast.makeText(this, "⚠️ Swipe-Start und -Ende liegen zu nah beieinander", Toast.LENGTH_SHORT).show();
             return;
         }
 
@@ -482,30 +489,25 @@ public class OverlayService extends AccessibilityService {
         sy = Math.max(10, Math.min(screenHeight - 10, sy));
 
         Path path = buildHumanSwipePath(sx, sy, ex, ey);
-
         long duration = 300 + random.nextInt(400);
 
-        GestureDescription.StrokeDescription stroke =
-                new GestureDescription.StrokeDescription(path, 0, duration);
-        GestureDescription gesture = new GestureDescription.Builder().addStroke(stroke).build();
+        GestureDescription gesture = new GestureDescription.Builder()
+                .addStroke(new GestureDescription.StrokeDescription(path, 0, duration))
+                .build();
 
-        Log.d(TAG, "Swipe: (" + sx + "," + sy + ") -> (" + ex + "," + ey
-                + "), L=" + lengthFactor + ", D=" + duration + "ms");
+        Log.d(TAG, "Swipe: (" + sx + "," + sy + ") -> (" + ex + "," + ey + "), D=" + duration + "ms");
 
         dispatchGesture(gesture, new GestureResultCallback() {
             @Override public void onCompleted(GestureDescription g) {
-                Log.d(TAG, "Swipe abgeschlossen – warte 10s");
                 updateStatus("🔄 Swipe ok – warte 10s");
                 startCountdownThread(WAIT_AFTER_SWIPE, OverlayService.this::performScreenshotAndOcr);
             }
             @Override public void onCancelled(GestureDescription g) {
-                Log.w(TAG, "Swipe abgebrochen");
                 startCountdownThread(WAIT_AFTER_SWIPE, OverlayService.this::performScreenshotAndOcr);
             }
         }, handler);
     }
 
-    // ============ KORRIGIERTER REFILL-KLICK ============
     private void performRefillClick() {
         if (!refillPlaced) {
             Toast.makeText(this, "⚠️ Bitte zuerst Refill-Position setzen", Toast.LENGTH_SHORT).show();
@@ -514,7 +516,6 @@ public class OverlayService extends AccessibilityService {
 
         float x = refillButton.x + (random.nextFloat() - 0.5f) * 50f;
         float y = refillButton.y + (random.nextFloat() - 0.5f) * 50f;
-
         x = Math.max(5, Math.min(screenWidth - 5, x));
         y = Math.max(5, Math.min(screenHeight - 5, y));
 
@@ -524,15 +525,14 @@ public class OverlayService extends AccessibilityService {
 
         long tapDuration = 70 + random.nextInt(80);
 
-        Log.d(TAG, "Refill-Tap @ (" + x + "," + y + ") D=" + tapDuration + "ms");
-
         GestureDescription gesture = new GestureDescription.Builder()
                 .addStroke(new GestureDescription.StrokeDescription(p, 0, tapDuration))
                 .build();
 
+        Log.d(TAG, "Refill-Tap @ (" + x + "," + y + ") D=" + tapDuration + "ms");
+
         dispatchGesture(gesture, new GestureResultCallback() {
             @Override public void onCompleted(GestureDescription g) {
-                Log.d(TAG, "Refill-Klick abgeschlossen – warte 5s");
                 updateStatus("♻️ Refill geklickt – warte 5s");
                 startCountdownThread(WAIT_AFTER_REFILL_CLICK, OverlayService.this::performSwipe);
             }
@@ -542,7 +542,7 @@ public class OverlayService extends AccessibilityService {
         }, handler);
     }
 
-    // ============ KORRIGIERTE SCREENSHOT & OCR LOGIK ============
+    // ============ SCREENSHOT & OCR ============
     private void performScreenshotAndOcr() {
         if (isProcessing) return;
         if (!isScreenshotReady) {
@@ -560,16 +560,30 @@ public class OverlayService extends AccessibilityService {
 
         isProcessing = true;
         screenshotTime = System.currentTimeMillis();
-        updateStatus("📸 Screenshot wird ausgelöst...");
-        performGlobalAction(GLOBAL_ACTION_TAKE_SCREENSHOT);
+        updateStatus("📸 Screenshot wird ausgeblendet & ausgelöst...");
+        Toast.makeText(this, "📸 Screenshot in 10s...", Toast.LENGTH_SHORT).show();
 
-        // WICHTIG: Längere Wartezeit, damit die Datei sicher geschrieben ist
-        startCountdownThread(WAIT_FOR_SCREENSHOT_FILE, () -> findScreenshotInAllFolders(1));
+        // Overlay ausblenden, damit Lidl-App-Daten sichtbar sind
+        final boolean wasVisible = floatingView != null && floatingView.getVisibility() == View.VISIBLE;
+        if (floatingView != null) floatingView.setVisibility(View.INVISIBLE);
+
+        handler.postDelayed(() -> {
+            performGlobalAction(GLOBAL_ACTION_TAKE_SCREENSHOT);
+            Log.d(TAG, "Screenshot ausgelöst, warte " + (SCREENSHOT_SAVE_DELAY / 1000) + "s auf Datei");
+
+            // 10 Sekunden warten, bis Screenshot gespeichert ist
+            startCountdownThread(SCREENSHOT_SAVE_DELAY, () -> {
+                if (wasVisible && floatingView != null) {
+                    floatingView.setVisibility(View.VISIBLE);
+                }
+                findScreenshotInAllFolders(1);
+            });
+        }, HIDE_BEFORE_SCREENSHOT_DELAY);
     }
 
     private void findScreenshotInAllFolders(int attempt) {
         if (!isProcessing) return;
-        if (attempt > 20) {
+        if (attempt > 15) {
             isProcessing = false;
             updateStatus("❌ Screenshot nicht gefunden");
             scheduleRetryAfterError();
@@ -580,12 +594,15 @@ public class OverlayService extends AccessibilityService {
         long latestTime = 0;
         for (File folder : screenshotFolders) {
             if (folder == null || !folder.exists()) continue;
-            File[] files = folder.listFiles((dir, name) ->
-                    name.toLowerCase().endsWith(".png") || name.toLowerCase().endsWith(".jpg"));
+            File[] files = folder.listFiles((dir, name) -> {
+                String lower = name.toLowerCase();
+                return lower.endsWith(".png") || lower.endsWith(".jpg")
+                        || lower.endsWith(".jpeg") || lower.endsWith(".webp");
+            });
             if (files == null) continue;
             for (File file : files) {
                 long mod = file.lastModified();
-                if (mod >= screenshotTime - 2000 && mod > latestTime) {
+                if (mod >= screenshotTime - 5000 && mod > latestTime) {
                     latestTime = mod;
                     latestFile = file;
                 }
@@ -598,6 +615,8 @@ public class OverlayService extends AccessibilityService {
         }
 
         lastScreenshotFile = latestFile;
+        Log.d(TAG, "Screenshot gefunden: " + latestFile.getAbsolutePath());
+
         Bitmap fullBitmap = BitmapFactory.decodeFile(latestFile.getAbsolutePath());
         if (fullBitmap == null) {
             isProcessing = false;
@@ -620,10 +639,10 @@ public class OverlayService extends AccessibilityService {
     private Bitmap createPartialScreenshot(Bitmap fullScreenshot) {
         try {
             if (!cropSet || cropLeft < 0 || cropTop < 0 || cropRight < 0 || cropBottom < 0) {
-                cropLeft = screenWidth / 4;
-                cropTop = screenHeight / 4;
-                cropRight = screenWidth * 3 / 4;
-                cropBottom = screenHeight * 2 / 3;
+                cropLeft = (int)(screenWidth * 0.05f);
+                cropTop = (int)(screenHeight * 0.10f);
+                cropRight = (int)(screenWidth * 0.95f);
+                cropBottom = (int)(screenHeight * 0.85f);
                 cropSet = true;
             }
             int left = Math.max(0, Math.min(cropLeft, fullScreenshot.getWidth() - 10));
@@ -661,6 +680,8 @@ public class OverlayService extends AccessibilityService {
                 .addOnSuccessListener(visionText -> {
                     String resultText = visionText.getText();
                     lastOcrText = resultText;
+                    Log.d(TAG, "OCR Text:\n" + resultText);
+
                     Double volume = parseVolume(resultText);
                     isProcessing = false;
 
@@ -832,12 +853,11 @@ public class OverlayService extends AccessibilityService {
         panel.setPadding(dp(10), dp(8), dp(10), dp(10));
         panel.setBackground(roundedBg(Color.parseColor("#CC1E1E1E"), 14));
 
-        // ===== HEADER (dragbar) =====
         TextView header = new TextView(this);
         header.setText("  Lidl Refill  ⋮⋮");
         header.setTextColor(Color.WHITE);
         header.setTextSize(14);
-        header.setTypeface(null, android.graphics.Typeface.BOLD);
+        header.setTypeface(null, Typeface.BOLD);
         header.setPadding(dp(4), dp(6), dp(4), dp(6));
         header.setBackground(roundedBg(Color.parseColor("#FF333333"), 10));
 
@@ -866,7 +886,6 @@ public class OverlayService extends AccessibilityService {
         });
         panel.addView(header);
 
-        // ===== STATUS-ZEILEN =====
         tvStatus = makeTextView("● Bereit");
         tvCountdown = makeTextView("⏱ Warte: --:--");
         tvCycle = makeTextView("Zyklus: 0");
@@ -879,12 +898,11 @@ public class OverlayService extends AccessibilityService {
         panel.addView(tvOcrResult);
         panel.addView(tvRate);
 
-        // ===== BUTTONS =====
-        btnStartAuto = makeButton("▶ Auto-Start");
-        btnStopAuto = makeButton("⏹ Auto-Stop");
-        btnOcrNow = makeButton("📸 OCR jetzt");
-        btnSwipePlace = makeButton("✋ Swipe setzen");
-        btnRefillPlace = makeButton("♻️ Refill setzen");
+        btnStartAuto = makeButton("▶ Start");
+        btnStopAuto = makeButton("⏹ Stop");
+        btnOcrNow = makeButton("📸 OCR");
+        btnSwipePlace = makeButton("🎯 Swipe setzen");
+        btnRefillPlace = makeButton("🎯 Refill setzen");
         btnSwipeTest = makeButton("▶ Swipe-Test");
         btnRefillTest = makeButton("▶ Refill-Test");
         btnCrop = makeButton("✂️ Crop");
@@ -921,7 +939,7 @@ public class OverlayService extends AccessibilityService {
         // ===== BUTTON-AKTIONEN =====
         btnStartAuto.setOnClickListener(v -> {
             if (!swipePlaced || !refillPlaced) {
-                Toast.makeText(this, "⚠️ Bitte Swipe und Refill zuerst positionieren", Toast.LENGTH_LONG).show();
+                Toast.makeText(this, "⚠️ Bitte Swipe und Refill zuerst setzen", Toast.LENGTH_LONG).show();
                 return;
             }
             isRunning = true;
@@ -935,19 +953,8 @@ public class OverlayService extends AccessibilityService {
         });
         btnOcrNow.setOnClickListener(v -> performScreenshotAndOcr());
 
-        // KORREKTUR: Buttons nach dem Setzen ausblenden
-        btnSwipePlace.setOnClickListener(v -> {
-            showPlacementMarker(true);
-            // Buttons ausblenden, da Position gesetzt wurde
-            btnSwipePlace.setVisibility(View.GONE);
-            btnSwipeTest.setVisibility(View.GONE);
-        });
-        btnRefillPlace.setOnClickListener(v -> {
-            showPlacementMarker(false);
-            // Buttons ausblenden, da Position gesetzt wurde
-            btnRefillPlace.setVisibility(View.GONE);
-            btnRefillTest.setVisibility(View.GONE);
-        });
+        btnSwipePlace.setOnClickListener(v -> showPlacementUi(PlacementMode.SWIPE));
+        btnRefillPlace.setOnClickListener(v -> showPlacementUi(PlacementMode.REFILL));
 
         btnSwipeTest.setOnClickListener(v -> performSwipe());
         btnRefillTest.setOnClickListener(v -> performRefillClick());
@@ -970,8 +977,169 @@ public class OverlayService extends AccessibilityService {
         } catch (Exception e) {
             Log.e(TAG, "Overlay addView fehlgeschlagen", e);
             floatingView = null;
-            return;
         }
+    }
+
+    // ============ PLACEMENT MODE ============
+    private void showPlacementUi(PlacementMode mode) {
+        if (placementMode != PlacementMode.NONE) {
+            finishPlacement(false);
+        }
+        placementMode = mode;
+
+        // Hauptpanel ausblenden
+        panel.setVisibility(View.GONE);
+
+        // Banner mit Anleitung + Fertig-Button oben im floatingView
+        placementBar = new LinearLayout(this);
+        placementBar.setOrientation(LinearLayout.VERTICAL);
+        placementBar.setPadding(dp(8), dp(6), dp(8), dp(8));
+        placementBar.setBackground(roundedBg(Color.parseColor("#E61E1E1E"), 12));
+
+        TextView info = new TextView(this);
+        info.setText(mode == PlacementMode.SWIPE
+                ? "Swipe: START und ENDE verschieben,\ndanach auf ✅ Fertig drücken."
+                : "Refill-Button: REFILL-Marker verschieben,\ndanach auf ✅ Fertig drücken.");
+        info.setTextColor(Color.WHITE);
+        info.setTextSize(12);
+        placementBar.addView(info);
+
+        Button btnDone = new Button(this);
+        btnDone.setText("✅ Fertig");
+        btnDone.setAllCaps(false);
+        btnDone.setTextColor(Color.WHITE);
+        btnDone.setBackground(roundedBg(Color.parseColor("#FF2E7D32"), 8));
+        btnDone.setOnClickListener(v -> finishPlacement(true));
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        blp.setMargins(0, dp(4), 0, 0);
+        placementBar.addView(btnDone, blp);
+
+        floatingView.removeAllViews();
+        floatingView.addView(placementBar);
+
+        if (mode == PlacementMode.SWIPE) {
+            if (swipeStart.x == 0 && swipeStart.y == 0) {
+                swipeStart.x = screenWidth / 2;
+                swipeStart.y = (int)(screenHeight * 0.30f);
+            }
+            if (swipeEnd.x == 0 && swipeEnd.y == 0) {
+                swipeEnd.x = screenWidth / 2;
+                swipeEnd.y = (int)(screenHeight * 0.75f);
+            }
+            swipeStartMarker = createMarker("START", Color.parseColor("#FFEB3B"), swipeStart, true);
+            swipeEndMarker = createMarker("ENDE", Color.parseColor("#FF9800"), swipeEnd, false);
+            addMarkerToWindow(swipeStartMarker, swipeStart.x, swipeStart.y);
+            addMarkerToWindow(swipeEndMarker, swipeEnd.x, swipeEnd.y);
+        } else {
+            if (refillButton.x == 500 && refillButton.y == 500) {
+                refillButton.x = screenWidth / 2;
+                refillButton.y = screenHeight / 2;
+            }
+            refillMarker = createMarker("REFILL", Color.parseColor("#00E676"), refillButton, false);
+            addMarkerToWindow(refillMarker, refillButton.x, refillButton.y);
+        }
+    }
+
+    private void finishPlacement(boolean save) {
+        if (save && placementMode == PlacementMode.SWIPE) {
+            swipePlaced = true;
+            prefs.edit()
+                    .putInt(PREF_SWIPE_START_X, swipeStart.x)
+                    .putInt(PREF_SWIPE_START_Y, swipeStart.y)
+                    .putInt(PREF_SWIPE_END_X, swipeEnd.x)
+                    .putInt(PREF_SWIPE_END_Y, swipeEnd.y)
+                    .putBoolean(PREF_SWIPE_PLACED, true)
+                    .apply();
+            Toast.makeText(this, "✅ Swipe-Position gespeichert", Toast.LENGTH_SHORT).show();
+        } else if (save && placementMode == PlacementMode.REFILL) {
+            refillPlaced = true;
+            prefs.edit()
+                    .putInt(PREF_REFILL_X, refillButton.x)
+                    .putInt(PREF_REFILL_Y, refillButton.y)
+                    .putBoolean(PREF_REFILL_PLACED, true)
+                    .apply();
+            Toast.makeText(this, "✅ Refill-Position gespeichert", Toast.LENGTH_SHORT).show();
+        }
+
+        removeAllPlacementViews();
+
+        // Hauptpanel wieder anzeigen
+        if (floatingView != null) {
+            floatingView.removeAllViews();
+            floatingView.addView(panel);
+            panel.setVisibility(View.VISIBLE);
+        }
+        placementMode = PlacementMode.NONE;
+    }
+
+    private void removeAllPlacementViews() {
+        removeMarker(swipeStartMarker);
+        removeMarker(swipeEndMarker);
+        removeMarker(refillMarker);
+        swipeStartMarker = null;
+        swipeEndMarker = null;
+        refillMarker = null;
+    }
+
+    private void removeMarker(View v) {
+        if (v != null && v.isAttachedToWindow()) {
+            try { windowManager.removeView(v); } catch (Exception ignored) {}
+        }
+    }
+
+    private void addMarkerToWindow(View marker, int x, int y) {
+        if (marker == null) return;
+        WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
+                dp(90), dp(46),
+                overlayType(),
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                        | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+                        | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                PixelFormat.TRANSLUCENT);
+        lp.gravity = Gravity.TOP | Gravity.START;
+        lp.x = x - dp(45);
+        lp.y = y - dp(23);
+        try { windowManager.addView(marker, lp); } catch (Exception ignored) {}
+    }
+
+    private View createMarker(String label, int color, Point targetPoint, boolean isStart) {
+        TextView marker = new TextView(this);
+        marker.setText(label);
+        marker.setTextColor(Color.BLACK);
+        marker.setTextSize(12);
+        marker.setTypeface(null, Typeface.BOLD);
+        marker.setGravity(Gravity.CENTER);
+        marker.setBackground(roundedBg(color, 20));
+
+        marker.setOnTouchListener(new View.OnTouchListener() {
+            float startX, startY;
+            int startXParam, startYParam;
+
+            @Override
+            public boolean onTouch(View v, MotionEvent event) {
+                WindowManager.LayoutParams lp = (WindowManager.LayoutParams) v.getLayoutParams();
+                switch (event.getAction()) {
+                    case MotionEvent.ACTION_DOWN:
+                        startX = event.getRawX();
+                        startY = event.getRawY();
+                        startXParam = lp.x;
+                        startYParam = lp.y;
+                        return true;
+                    case MotionEvent.ACTION_MOVE:
+                        lp.x = startXParam + (int)(event.getRawX() - startX);
+                        lp.y = startYParam + (int)(event.getRawY() - startY);
+                        try { windowManager.updateViewLayout(v, lp); } catch (Exception ignored) {}
+                        return true;
+                    case MotionEvent.ACTION_UP:
+                        targetPoint.x = lp.x + dp(45);
+                        targetPoint.y = lp.y + dp(23);
+                        return true;
+                }
+                return false;
+            }
+        });
+        return marker;
     }
 
     private TextView makeTextView(String text) {
@@ -1008,117 +1176,13 @@ public class OverlayService extends AccessibilityService {
     private void stopAutoAndClose() {
         isRunning = false;
         handler.removeCallbacksAndMessages(null);
+        finishPlacement(false);
         closeCropMode();
         if (floatingView != null) {
             try { windowManager.removeView(floatingView); } catch (Exception ignored) {}
             floatingView = null;
         }
         stopSelf();
-    }
-
-    // ============ PLATZIERUNGS-MARKER ============
-    private void showPlacementMarker(boolean isSwipe) {
-        if (isSwipe) {
-            if (swipeStart.x == 0 && swipeStart.y == 0) {
-                swipeStart.x = screenWidth / 2;
-                swipeStart.y = screenHeight / 4;
-                swipeEnd.x = screenWidth / 2;
-                swipeEnd.y = screenHeight / 2;
-                prefs.edit()
-                        .putInt(PREF_SWIPE_START_X, swipeStart.x)
-                        .putInt(PREF_SWIPE_START_Y, swipeStart.y)
-                        .putInt(PREF_SWIPE_END_X, swipeEnd.x)
-                        .putInt(PREF_SWIPE_END_Y, swipeEnd.y)
-                        .apply();
-            }
-            if (swipeStartVisual == null) swipeStartVisual = createMarker(Color.parseColor("#FFEB3B"), "S");
-            if (swipeEndVisual == null) swipeEndVisual = createMarker(Color.parseColor("#FF9800"), "E");
-            addMarkerIfNeeded(swipeStartVisual, swipeStart.x, swipeStart.y);
-            addMarkerIfNeeded(swipeEndVisual, swipeEnd.x, swipeEnd.y);
-            swipePlaced = true;
-            prefs.edit().putBoolean(PREF_SWIPE_PLACED, true).apply();
-        } else {
-            if (refillButton.x == 500 && refillButton.y == 500) {
-                refillButton.x = screenWidth / 2;
-                refillButton.y = screenHeight / 2;
-                prefs.edit()
-                        .putInt(PREF_REFILL_X, refillButton.x)
-                        .putInt(PREF_REFILL_Y, refillButton.y)
-                        .apply();
-            }
-            if (refillVisual == null) refillVisual = createMarker(Color.parseColor("#00E676"), "R");
-            addMarkerIfNeeded(refillVisual, refillButton.x, refillButton.y);
-            refillPlaced = true;
-            prefs.edit().putBoolean(PREF_REFILL_PLACED, true).apply();
-        }
-        Toast.makeText(this, "Ziehe den Marker an die gewünschte Position", Toast.LENGTH_SHORT).show();
-    }
-
-    private void addMarkerIfNeeded(View marker, int x, int y) {
-        if (marker == null) return;
-        if (marker.isAttachedToWindow()) {
-            try { windowManager.removeView(marker); } catch (Exception ignored) {}
-        }
-        WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
-                dp(44), dp(44),
-                overlayType(),
-                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
-                        | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
-                PixelFormat.TRANSLUCENT);
-        lp.gravity = Gravity.TOP | Gravity.START;
-        lp.x = x;
-        lp.y = y;
-        try { windowManager.addView(marker, lp); } catch (Exception ignored) {}
-    }
-
-    private View createMarker(int color, String label) {
-        TextView marker = new TextView(this);
-        marker.setText(label);
-        marker.setTextColor(Color.BLACK);
-        marker.setTextSize(16);
-        marker.setGravity(Gravity.CENTER);
-        marker.setBackground(roundedBg(color, 22));
-
-        marker.setOnTouchListener(new View.OnTouchListener() {
-            float startX, startY;
-            int startXParam, startYParam;
-
-            @Override
-            public boolean onTouch(View v, MotionEvent event) {
-                WindowManager.LayoutParams lp = (WindowManager.LayoutParams) v.getLayoutParams();
-                switch (event.getAction()) {
-                    case MotionEvent.ACTION_DOWN:
-                        startX = event.getRawX();
-                        startY = event.getRawY();
-                        startXParam = lp.x;
-                        startYParam = lp.y;
-                        return true;
-                    case MotionEvent.ACTION_MOVE:
-                        lp.x = startXParam + (int)(event.getRawX() - startX);
-                        lp.y = startYParam + (int)(event.getRawY() - startY);
-                        try { windowManager.updateViewLayout(v, lp); } catch (Exception ignored) {}
-                        return true;
-                    case MotionEvent.ACTION_UP:
-                        int newX = lp.x + dp(22);
-                        int newY = lp.y + dp(22);
-
-                        if ("S".equals(label)) {
-                            swipeStart.x = newX; swipeStart.y = newY;
-                            prefs.edit().putInt(PREF_SWIPE_START_X, newX).putInt(PREF_SWIPE_START_Y, newY).apply();
-                        } else if ("E".equals(label)) {
-                            swipeEnd.x = newX; swipeEnd.y = newY;
-                            prefs.edit().putInt(PREF_SWIPE_END_X, newX).putInt(PREF_SWIPE_END_Y, newY).apply();
-                        } else if ("R".equals(label)) {
-                            refillButton.x = newX; refillButton.y = newY;
-                            prefs.edit().putInt(PREF_REFILL_X, newX).putInt(PREF_REFILL_Y, newY).apply();
-                        }
-                        Toast.makeText(OverlayService.this, "✅ Position gespeichert", Toast.LENGTH_SHORT).show();
-                        return true;
-                }
-                return false;
-            }
-        });
-        return marker;
     }
 
     // ============ UI-UPDATES ============
