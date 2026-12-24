@@ -570,13 +570,6 @@ public class OverlayService extends AccessibilityService {
             Toast.makeText(this, "⚠️ Crop-Modus aktiv! Beende zuerst", Toast.LENGTH_SHORT).show();
             return;
         }
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
-            updateStatus("❌ Direkter Screenshot benötigt Android 11 oder neuer");
-            isProcessing = false;
-            scheduleRetryAfterError();
-            return;
-        }
-
         isProcessing = true;
         screenshotTime = System.currentTimeMillis();
         lastScreenshotFile = null;
@@ -586,6 +579,11 @@ public class OverlayService extends AccessibilityService {
         if (floatingView != null) floatingView.setVisibility(View.INVISIBLE);
 
         handler.postDelayed(() -> {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+                fallbackTakeScreenshotWithFile(wasVisible);
+                return;
+            }
+
             AccessibilityServiceInfo info = getServiceInfo();
             int caps = info != null ? info.getCapabilities() : 0;
             boolean canScreenshot = (caps
