@@ -111,11 +111,6 @@ public class OverlayService extends AccessibilityService {
 
     // ============ VISUAL HELPERS ============
     private View swipeStartVisual, swipeEndVisual, refillVisual;
-    private View activeVisual = null;
-    private float lastX, lastY, dragOffsetX, dragOffsetY;
-
-    // ============ OVERLAY DRAGGING ============
-    private float overlayDragX = 0, overlayDragY = 0;
 
     // ============ HANDLER & RANDOM ============
     private Handler handler = new Handler(Looper.getMainLooper());
@@ -434,31 +429,80 @@ public class OverlayService extends AccessibilityService {
         }
     }
 
-    // ============ GESTEN ============
-    private void performSwipe() {
-        if (swipeStart.x == 0 && swipeStart.y == 0) {
-            Log.w(TAG, "Swipe-Position nicht gesetzt");
-            startCountdownThread(WAIT_AFTER_SWIPE, this::performScreenshotAndOcr);
-            return;
-        }
-        int jitter = 15;
-        float sx = swipeStart.x + random.nextInt(jitter * 2) - jitter;
-        float sy = swipeStart.y + random.nextInt(jitter * 2) - jitter;
-        float ex = swipeEnd.x + random.nextInt(jitter * 2) - jitter;
-        float ey = swipeEnd.y + random.nextInt(jitter * 2) - jitter;
+    // ============ MENSCHLICHE GESTEN ============
 
+    // Erzeugt eine leicht gekrümmte Swipe-Bahn (quadratische Bézier-Kurve)
+    private Path buildHumanSwipePath(float sx, float sy, float ex, float ey) {
         Path path = new Path();
         path.moveTo(sx, sy);
-        path.lineTo(ex, ey);
 
-        long duration = 350 + random.nextInt(250);
+        float dx = ex - sx;
+        float dy = ey - sy;
+        float len = (float) Math.sqrt(dx * dx + dy * dy);
+        if (len < 1f) len = 1f;
+
+        // Einheitsvektor senkrecht zur Swipe-Richtung
+        float px = -dy / len;
+        float py = dx / len;
+
+        // Seitlicher Ausschlag (Krümmung) zwischen ±(4% der Länge), min 12px, max 70px
+        float curveMagnitude = Math.max(12f, Math.min(70f, len * 0.04f));
+        float curve = (random.nextFloat() - 0.5f) * 2f * curveMagnitude;
+
+        // Mittelpunkt + seitlicher Offset als Kontrollpunkt
+        float midX = (sx + ex) / 2f + px * curve;
+        float midY = (sy + ey) / 2f + py * curve;
+
+        path.quadTo(midX, midY, ex, ey);
+        return path;
+    }
+
+    // ============ SWIPE (menschlich variierend) ============
+    private void performSwipe() {
+        if (!swipePlaced || (swipeStart.x == 0 && swipeStart.y == 0)) {
+            Log.w(TAG, "Swipe-Position nicht gesetzt");
+            Toast.makeText(this, "⚠️ Bitte zuerst Swipe-Position setzen", Toast.LENGTH_SHORT).show();
+            return;
+        }
+
+        // Startpunkt: ±22 px Jitter
+        float sx = swipeStart.x + (random.nextFloat() - 0.5f) * 44f;
+        float sy = swipeStart.y + (random.nextFloat() - 0.5f) * 44f;
+
+        // Richtungsvektor + leichte Längenvariation (0,93 bis 1,07)
+        float dx = swipeEnd.x - swipeStart.x;
+        float dy = swipeEnd.y - swipeStart.y;
+        float lengthFactor = 0.93f + random.nextFloat() * 0.14f;
+        float ex = sx + dx * lengthFactor;
+        float ey = sy + dy * lengthFactor;
+
+        // Endpunkt: zusätzlich ±18 px Jitter
+        ex += (random.nextFloat() - 0.5f) * 36f;
+        ey += (random.nextFloat() - 0.5f) * 36f;
+
+        // Auf Bildschirm begrenzen
+        ex = Math.max(10, Math.min(screenWidth - 10, ex));
+        ey = Math.max(10, Math.min(screenHeight - 10, ey));
+        sx = Math.max(10, Math.min(screenWidth - 10, sx));
+        sy = Math.max(10, Math.min(screenHeight - 10, sy));
+
+        // Gekrümmte Bahn
+        Path path = buildHumanSwipePath(sx, sy, ex, ey);
+
+        // Dauer: 300–700 ms (menschlich)
+        long duration = 300 + random.nextInt(400);
+
         GestureDescription.StrokeDescription stroke =
                 new GestureDescription.StrokeDescription(path, 0, duration);
         GestureDescription gesture = new GestureDescription.Builder().addStroke(stroke).build();
 
+        Log.d(TAG, "Swipe: (" + sx + "," + sy + ") -> (" + ex + "," + ey
+                + "), L=" + lengthFactor + ", D=" + duration + "ms");
+
         dispatchGesture(gesture, new GestureResultCallback() {
             @Override public void onCompleted(GestureDescription g) {
                 Log.d(TAG, "Swipe abgeschlossen – warte 10s");
+                updateStatus("🔄 Swipe ok – warte 10s");
                 startCountdownThread(WAIT_AFTER_SWIPE, OverlayService.this::performScreenshotAndOcr);
             }
             @Override public void onCancelled(GestureDescription g) {
@@ -468,17 +512,39 @@ public class OverlayService extends AccessibilityService {
         }, handler);
     }
 
+    // ============ REFILL-KLICK (menschlich variierend) ============
     private void performRefillClick() {
-        float x = refillButton.x + random.nextInt(20) - 10;
-        float y = refillButton.y + random.nextInt(20) - 10;
+        if (!refillPlaced) {
+            Toast.makeText(this, "⚠️ Bitte zuerst Refill-Position setzen", Toast.LENGTH_SHORT).show();
+            return;
+        }
+
+        // Zufälliger Klickpunkt innerhalb ±25 px um das Button-Zentrum
+        float x = refillButton.x + (random.nextFloat() - 0.5f) * 50f;
+        float y = refillButton.y + (random.nextFloat() - 0.5f) * 50f;
+
+        // Auf Bildschirm begrenzen
+        x = Math.max(5, Math.min(screenWidth - 5, x));
+        y = Math.max(5, Math.min(screenHeight - 5, y));
+
+        // Sehr kleiner Pfad (damit sicher als Tap erkannt wird)
         Path p = new Path();
         p.moveTo(x, y);
+        p.lineTo(x + 0.6f, y + 0.6f);
+
+        // Tippdauer: 70–150 ms (menschlich)
+        long tapDuration = 70 + random.nextInt(80);
+
+        Log.d(TAG, "Refill-Tap @ (" + x + "," + y + ") D=" + tapDuration + "ms");
+
         GestureDescription gesture = new GestureDescription.Builder()
-                .addStroke(new GestureDescription.StrokeDescription(p, 0, 90 + random.nextInt(50)))
+                .addStroke(new GestureDescription.StrokeDescription(p, 0, tapDuration))
                 .build();
+
         dispatchGesture(gesture, new GestureResultCallback() {
             @Override public void onCompleted(GestureDescription g) {
                 Log.d(TAG, "Refill-Klick abgeschlossen – warte 5s");
+                updateStatus("♻️ Refill geklickt – warte 5s");
                 startCountdownThread(WAIT_AFTER_REFILL_CLICK, OverlayService.this::performSwipe);
             }
             @Override public void onCancelled(GestureDescription g) {
@@ -515,7 +581,7 @@ public class OverlayService extends AccessibilityService {
         if (attempt > 20) {
             isProcessing = false;
             updateStatus("❌ Screenshot nicht gefunden");
-            startCountdownThread(getOcrErrorWaitTime(), this::performScreenshotAndOcr);
+            scheduleRetryAfterError();
             return;
         }
 
@@ -527,8 +593,9 @@ public class OverlayService extends AccessibilityService {
                     name.toLowerCase().endsWith(".png") || name.toLowerCase().endsWith(".jpg"));
             if (files == null) continue;
             for (File file : files) {
-                if (file.lastModified() > latestTime) {
-                    latestTime = file.lastModified();
+                long mod = file.lastModified();
+                if (mod >= screenshotTime - 2000 && mod > latestTime) {
+                    latestTime = mod;
                     latestFile = file;
                 }
             }
@@ -544,7 +611,7 @@ public class OverlayService extends AccessibilityService {
         if (fullBitmap == null) {
             isProcessing = false;
             updateStatus("❌ Screenshot laden fehlgeschlagen");
-            startCountdownThread(getOcrErrorWaitTime(), this::performScreenshotAndOcr);
+            scheduleRetryAfterError();
             return;
         }
 
@@ -553,7 +620,7 @@ public class OverlayService extends AccessibilityService {
         if (croppedBitmap == null) {
             isProcessing = false;
             updateStatus("❌ Cropping fehlgeschlagen");
-            startCountdownThread(getOcrErrorWaitTime(), this::performScreenshotAndOcr);
+            scheduleRetryAfterError();
             return;
         }
         performOcrOnBitmap(croppedBitmap);
@@ -584,16 +651,21 @@ public class OverlayService extends AccessibilityService {
             isProcessing = false;
             return;
         }
+
         int maxWidth = 1600;
-        Bitmap scaledBitmap = screenshot;
+        final Bitmap finalScaledBitmap;
         if (screenshot.getWidth() > maxWidth) {
             float ratio = (float) maxWidth / screenshot.getWidth();
-            scaledBitmap = Bitmap.createScaledBitmap(screenshot, maxWidth,
+            finalScaledBitmap = Bitmap.createScaledBitmap(screenshot, maxWidth,
                     (int) (screenshot.getHeight() * ratio), true);
-            screenshot.recycle();
+            if (finalScaledBitmap != screenshot) {
+                screenshot.recycle();
+            }
+        } else {
+            finalScaledBitmap = screenshot;
         }
 
-        InputImage image = InputImage.fromBitmap(scaledBitmap, 0);
+        InputImage image = InputImage.fromBitmap(finalScaledBitmap, 0);
         textRecognizer.process(image)
                 .addOnSuccessListener(visionText -> {
                     String resultText = visionText.getText();
@@ -617,19 +689,34 @@ public class OverlayService extends AccessibilityService {
                         updateOcrResult(" Kein GB-Wert");
                         updateStatus("⚠️ Kein Wert – warte 3-5 Min");
                         if (isRunning) {
-                            startCountdownThread(getOcrErrorWaitTime(), this::performScreenshotAndOcr);
+                            scheduleRetryAfterError();
                         }
                     }
-                    scaledBitmap.recycle();
+                    if (!finalScaledBitmap.isRecycled()) {
+                        finalScaledBitmap.recycle();
+                    }
                 })
                 .addOnFailureListener(e -> {
                     isProcessing = false;
                     updateStatus("❌ OCR Fehler – warte 3-5 Min");
-                    scaledBitmap.recycle();
+                    if (!finalScaledBitmap.isRecycled()) {
+                        finalScaledBitmap.recycle();
+                    }
                     if (isRunning) {
-                        startCountdownThread(getOcrErrorWaitTime(), this::performScreenshotAndOcr);
+                        scheduleRetryAfterError();
                     }
                 });
+    }
+
+    private void scheduleRetryAfterError() {
+        long wait = getOcrErrorWaitTime();
+        updateStatus("⏳ Fehler – warte " + Math.max(1, wait / 60000) + " Min");
+        startCountdownThread(wait, () -> {
+            if (isRunning) {
+                // Erst Swipe, damit die App aktuelle Daten lädt
+                performSwipe();
+            }
+        });
     }
 
     private Double parseVolume(String text) {
@@ -709,13 +796,19 @@ public class OverlayService extends AccessibilityService {
             long wait = calculateDynamicWaitTime();
             updateStatus("⏳ Warte " + Math.max(1, wait / 60000) + " Min");
             startCountdownThread(wait, () -> {
-                if (isRunning) performScreenshotAndOcr();
+                if (isRunning) {
+                    // Nach Wartezeit: erst Swipe, damit die App den neuen Verbrauch anzeigt
+                    performSwipe();
+                }
             });
         }
     }
 
     private void startCountdownThread(long waitTimeMs, Runnable onFinish) {
-        updateCountdown("⏱ " + (waitTimeMs / 1000) + "s");
+        long totalSecs = waitTimeMs / 1000;
+        long mins = totalSecs / 60;
+        long secs = totalSecs % 60;
+        updateCountdown(String.format("⏱ Warte: %d:%02d", mins, secs));
         handler.postDelayed(() -> {
             if (onFinish != null) onFinish.run();
         }, waitTimeMs);
@@ -857,9 +950,7 @@ public class OverlayService extends AccessibilityService {
         btnSwipeTest.setOnClickListener(v -> performSwipe());
         btnRefillTest.setOnClickListener(v -> performRefillClick());
         btnCrop.setOnClickListener(v -> startCropMode());
-        btnClose.setOnClickListener(v -> {
-            stopAutoAndClose();
-        });
+        btnClose.setOnClickListener(v -> stopAutoAndClose());
 
         WindowManager.LayoutParams params = new WindowManager.LayoutParams(
                 WindowManager.LayoutParams.WRAP_CONTENT,
@@ -879,9 +970,6 @@ public class OverlayService extends AccessibilityService {
             floatingView = null;
             return;
         }
-
-        // Marker anzeigen, falls Positionen vorhanden sind
-        restoreMarkers();
     }
 
     private TextView makeTextView(String text) {
@@ -929,21 +1017,44 @@ public class OverlayService extends AccessibilityService {
     // ============ PLATZIERUNGS-MARKER ============
     private void showPlacementMarker(boolean isSwipe) {
         if (isSwipe) {
-            // Swipe: Start und Ende markieren
+            if (swipeStart.x == 0 && swipeStart.y == 0) {
+                swipeStart.x = screenWidth / 2;
+                swipeStart.y = screenHeight / 4;
+                swipeEnd.x = screenWidth / 2;
+                swipeEnd.y = screenHeight / 2;
+                prefs.edit()
+                        .putInt(PREF_SWIPE_START_X, swipeStart.x)
+                        .putInt(PREF_SWIPE_START_Y, swipeStart.y)
+                        .putInt(PREF_SWIPE_END_X, swipeEnd.x)
+                        .putInt(PREF_SWIPE_END_Y, swipeEnd.y)
+                        .apply();
+            }
             if (swipeStartVisual == null) swipeStartVisual = createMarker(Color.parseColor("#FFEB3B"), "S");
             if (swipeEndVisual == null) swipeEndVisual = createMarker(Color.parseColor("#FF9800"), "E");
             addMarkerIfNeeded(swipeStartVisual, swipeStart.x, swipeStart.y);
             addMarkerIfNeeded(swipeEndVisual, swipeEnd.x, swipeEnd.y);
+            swipePlaced = true;
+            prefs.edit().putBoolean(PREF_SWIPE_PLACED, true).apply();
         } else {
+            if (refillButton.x == 500 && refillButton.y == 500) {
+                refillButton.x = screenWidth / 2;
+                refillButton.y = screenHeight / 2;
+                prefs.edit()
+                        .putInt(PREF_REFILL_X, refillButton.x)
+                        .putInt(PREF_REFILL_Y, refillButton.y)
+                        .apply();
+            }
             if (refillVisual == null) refillVisual = createMarker(Color.parseColor("#00E676"), "R");
             addMarkerIfNeeded(refillVisual, refillButton.x, refillButton.y);
+            refillPlaced = true;
+            prefs.edit().putBoolean(PREF_REFILL_PLACED, true).apply();
         }
         Toast.makeText(this, "Ziehe den Marker an die gewünschte Position", Toast.LENGTH_SHORT).show();
     }
 
     private void addMarkerIfNeeded(View marker, int x, int y) {
         if (marker == null) return;
-        if (marker.getParent() != null || (Build.VERSION.SDK_INT >= 19 && marker.isAttachedToWindow())) {
+        if (marker.isAttachedToWindow()) {
             try { windowManager.removeView(marker); } catch (Exception ignored) {}
         }
         WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
@@ -992,21 +1103,12 @@ public class OverlayService extends AccessibilityService {
                         if ("S".equals(label)) {
                             swipeStart.x = newX; swipeStart.y = newY;
                             prefs.edit().putInt(PREF_SWIPE_START_X, newX).putInt(PREF_SWIPE_START_Y, newY).apply();
-                            // Wenn auch Ende gesetzt ist, gilt Swipe als platziert
-                            if (swipeEndVisual != null && swipeEndVisual.getParent() != null) {
-                                swipePlaced = true;
-                                prefs.edit().putBoolean(PREF_SWIPE_PLACED, true).apply();
-                            }
                         } else if ("E".equals(label)) {
                             swipeEnd.x = newX; swipeEnd.y = newY;
                             prefs.edit().putInt(PREF_SWIPE_END_X, newX).putInt(PREF_SWIPE_END_Y, newY).apply();
-                            swipePlaced = true;
-                            prefs.edit().putBoolean(PREF_SWIPE_PLACED, true).apply();
                         } else if ("R".equals(label)) {
                             refillButton.x = newX; refillButton.y = newY;
-                            refillPlaced = true;
-                            prefs.edit().putInt(PREF_REFILL_X, newX).putInt(PREF_REFILL_Y, newY)
-                                    .putBoolean(PREF_REFILL_PLACED, true).apply();
+                            prefs.edit().putInt(PREF_REFILL_X, newX).putInt(PREF_REFILL_Y, newY).apply();
                         }
                         Toast.makeText(OverlayService.this, "✅ Position gespeichert", Toast.LENGTH_SHORT).show();
                         return true;
@@ -1015,11 +1117,6 @@ public class OverlayService extends AccessibilityService {
             }
         });
         return marker;
-    }
-
-    private void restoreMarkers() {
-        // Marker nur wiederherstellen, wenn schon gesetzt (aber nicht automatisch einblenden,
-        // damit sie nicht stören). Der Nutzer kann sie über die Buttons einblenden.
     }
 
     // ============ UI-UPDATES ============
