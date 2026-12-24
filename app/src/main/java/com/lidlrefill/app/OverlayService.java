@@ -761,4 +761,297 @@ public class OverlayService extends AccessibilityService {
 
         header.setOnTouchListener(new View.OnTouchListener() {
             float startX, startY;
-            int
+            int startParamX, startParamY;
+
+            @Override
+            public boolean onTouch(View v, MotionEvent event) {
+                WindowManager.LayoutParams lp = (WindowManager.LayoutParams) floatingView.getLayoutParams();
+                switch (event.getAction()) {
+                    case MotionEvent.ACTION_DOWN:
+                        startX = event.getRawX();
+                        startY = event.getRawY();
+                        startParamX = lp.x;
+                        startParamY = lp.y;
+                        return true;
+                    case MotionEvent.ACTION_MOVE:
+                        lp.x = startParamX + (int)(event.getRawX() - startX);
+                        lp.y = startParamY + (int)(event.getRawY() - startY);
+                        try { windowManager.updateViewLayout(floatingView, lp); } catch (Exception ignored) {}
+                        return true;
+                }
+                return false;
+            }
+        });
+        panel.addView(header);
+
+        // ===== STATUS-ZEILEN =====
+        tvStatus = makeTextView("● Bereit");
+        tvCountdown = makeTextView("⏱ Warte: --:--");
+        tvCycle = makeTextView("Zyklus: 0");
+        tvOcrResult = makeTextView("OCR: --");
+        tvRate = makeTextView("Rate: 0.04 GB/Min");
+
+        panel.addView(tvStatus);
+        panel.addView(tvCountdown);
+        panel.addView(tvCycle);
+        panel.addView(tvOcrResult);
+        panel.addView(tvRate);
+
+        // ===== BUTTONS =====
+        btnStartAuto = makeButton("▶ Auto-Start");
+        btnStopAuto = makeButton("⏹ Auto-Stop");
+        btnOcrNow = makeButton("📸 OCR jetzt");
+        btnSwipePlace = makeButton("✋ Swipe setzen");
+        btnRefillPlace = makeButton("♻️ Refill setzen");
+        btnSwipeTest = makeButton("▶ Swipe-Test");
+        btnRefillTest = makeButton("▶ Refill-Test");
+        btnCrop = makeButton("✂️ Crop");
+        btnClose = makeButton("✖ Schließen");
+
+        LinearLayout row1 = new LinearLayout(this);
+        row1.setOrientation(LinearLayout.HORIZONTAL);
+        row1.addView(btnStartAuto, weightParams());
+        row1.addView(btnStopAuto, weightParams());
+        panel.addView(row1);
+
+        LinearLayout row2 = new LinearLayout(this);
+        row2.setOrientation(LinearLayout.HORIZONTAL);
+        row2.addView(btnOcrNow, weightParams());
+        row2.addView(btnCrop, weightParams());
+        panel.addView(row2);
+
+        LinearLayout row3 = new LinearLayout(this);
+        row3.setOrientation(LinearLayout.HORIZONTAL);
+        row3.addView(btnSwipePlace, weightParams());
+        row3.addView(btnRefillPlace, weightParams());
+        panel.addView(row3);
+
+        LinearLayout row4 = new LinearLayout(this);
+        row4.setOrientation(LinearLayout.HORIZONTAL);
+        row4.addView(btnSwipeTest, weightParams());
+        row4.addView(btnRefillTest, weightParams());
+        panel.addView(row4);
+
+        panel.addView(btnClose);
+
+        floatingView.addView(panel);
+
+        // ===== BUTTON-AKTIONEN =====
+        btnStartAuto.setOnClickListener(v -> {
+            if (!swipePlaced || !refillPlaced) {
+                Toast.makeText(this, "⚠️ Bitte Swipe und Refill zuerst positionieren", Toast.LENGTH_LONG).show();
+                return;
+            }
+            isRunning = true;
+            updateStatus("🔄 Auto gestartet");
+            performScreenshotAndOcr();
+        });
+        btnStopAuto.setOnClickListener(v -> {
+            isRunning = false;
+            handler.removeCallbacksAndMessages(null);
+            updateStatus("⏹ Auto gestoppt");
+        });
+        btnOcrNow.setOnClickListener(v -> performScreenshotAndOcr());
+        btnSwipePlace.setOnClickListener(v -> showPlacementMarker(true));
+        btnRefillPlace.setOnClickListener(v -> showPlacementMarker(false));
+        btnSwipeTest.setOnClickListener(v -> performSwipe());
+        btnRefillTest.setOnClickListener(v -> performRefillClick());
+        btnCrop.setOnClickListener(v -> startCropMode());
+        btnClose.setOnClickListener(v -> {
+            stopAutoAndClose();
+        });
+
+        WindowManager.LayoutParams params = new WindowManager.LayoutParams(
+                WindowManager.LayoutParams.WRAP_CONTENT,
+                WindowManager.LayoutParams.WRAP_CONTENT,
+                overlayType(),
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                        | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
+                PixelFormat.TRANSLUCENT);
+        params.gravity = Gravity.TOP | Gravity.START;
+        params.x = 0;
+        params.y = dp(80);
+
+        try {
+            windowManager.addView(floatingView, params);
+        } catch (Exception e) {
+            Log.e(TAG, "Overlay addView fehlgeschlagen", e);
+            floatingView = null;
+            return;
+        }
+
+        // Marker anzeigen, falls Positionen vorhanden sind
+        restoreMarkers();
+    }
+
+    private TextView makeTextView(String text) {
+        TextView tv = new TextView(this);
+        tv.setText(text);
+        tv.setTextColor(Color.parseColor("#E0E0E0"));
+        tv.setTextSize(12);
+        tv.setPadding(dp(2), dp(1), dp(2), dp(1));
+        return tv;
+    }
+
+    private Button makeButton(String text) {
+        Button b = new Button(this);
+        b.setText(text);
+        b.setTextSize(11);
+        b.setTextColor(Color.WHITE);
+        b.setAllCaps(false);
+        b.setBackground(roundedBg(Color.parseColor("#FF2F6FED"), 8));
+        b.setPadding(dp(6), dp(4), dp(6), dp(4));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.setMargins(dp(2), dp(2), dp(2), dp(2));
+        b.setLayoutParams(lp);
+        return b;
+    }
+
+    private LinearLayout.LayoutParams weightParams() {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        lp.setMargins(dp(2), dp(2), dp(2), dp(2));
+        return lp;
+    }
+
+    private void stopAutoAndClose() {
+        isRunning = false;
+        handler.removeCallbacksAndMessages(null);
+        closeCropMode();
+        if (floatingView != null) {
+            try { windowManager.removeView(floatingView); } catch (Exception ignored) {}
+            floatingView = null;
+        }
+        stopSelf();
+    }
+
+    // ============ PLATZIERUNGS-MARKER ============
+    private void showPlacementMarker(boolean isSwipe) {
+        if (isSwipe) {
+            // Swipe: Start und Ende markieren
+            if (swipeStartVisual == null) swipeStartVisual = createMarker(Color.parseColor("#FFEB3B"), "S");
+            if (swipeEndVisual == null) swipeEndVisual = createMarker(Color.parseColor("#FF9800"), "E");
+            addMarkerIfNeeded(swipeStartVisual, swipeStart.x, swipeStart.y);
+            addMarkerIfNeeded(swipeEndVisual, swipeEnd.x, swipeEnd.y);
+        } else {
+            if (refillVisual == null) refillVisual = createMarker(Color.parseColor("#00E676"), "R");
+            addMarkerIfNeeded(refillVisual, refillButton.x, refillButton.y);
+        }
+        Toast.makeText(this, "Ziehe den Marker an die gewünschte Position", Toast.LENGTH_SHORT).show();
+    }
+
+    private void addMarkerIfNeeded(View marker, int x, int y) {
+        if (marker == null) return;
+        if (marker.getParent() != null || (Build.VERSION.SDK_INT >= 19 && marker.isAttachedToWindow())) {
+            try { windowManager.removeView(marker); } catch (Exception ignored) {}
+        }
+        WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
+                dp(44), dp(44),
+                overlayType(),
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                        | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                PixelFormat.TRANSLUCENT);
+        lp.gravity = Gravity.TOP | Gravity.START;
+        lp.x = x;
+        lp.y = y;
+        try { windowManager.addView(marker, lp); } catch (Exception ignored) {}
+    }
+
+    private View createMarker(int color, String label) {
+        TextView marker = new TextView(this);
+        marker.setText(label);
+        marker.setTextColor(Color.BLACK);
+        marker.setTextSize(16);
+        marker.setGravity(Gravity.CENTER);
+        marker.setBackground(roundedBg(color, 22));
+
+        marker.setOnTouchListener(new View.OnTouchListener() {
+            float startX, startY;
+            int startXParam, startYParam;
+
+            @Override
+            public boolean onTouch(View v, MotionEvent event) {
+                WindowManager.LayoutParams lp = (WindowManager.LayoutParams) v.getLayoutParams();
+                switch (event.getAction()) {
+                    case MotionEvent.ACTION_DOWN:
+                        startX = event.getRawX();
+                        startY = event.getRawY();
+                        startXParam = lp.x;
+                        startYParam = lp.y;
+                        return true;
+                    case MotionEvent.ACTION_MOVE:
+                        lp.x = startXParam + (int)(event.getRawX() - startX);
+                        lp.y = startYParam + (int)(event.getRawY() - startY);
+                        try { windowManager.updateViewLayout(v, lp); } catch (Exception ignored) {}
+                        return true;
+                    case MotionEvent.ACTION_UP:
+                        int newX = lp.x + dp(22);
+                        int newY = lp.y + dp(22);
+
+                        if ("S".equals(label)) {
+                            swipeStart.x = newX; swipeStart.y = newY;
+                            prefs.edit().putInt(PREF_SWIPE_START_X, newX).putInt(PREF_SWIPE_START_Y, newY).apply();
+                            // Wenn auch Ende gesetzt ist, gilt Swipe als platziert
+                            if (swipeEndVisual != null && swipeEndVisual.getParent() != null) {
+                                swipePlaced = true;
+                                prefs.edit().putBoolean(PREF_SWIPE_PLACED, true).apply();
+                            }
+                        } else if ("E".equals(label)) {
+                            swipeEnd.x = newX; swipeEnd.y = newY;
+                            prefs.edit().putInt(PREF_SWIPE_END_X, newX).putInt(PREF_SWIPE_END_Y, newY).apply();
+                            swipePlaced = true;
+                            prefs.edit().putBoolean(PREF_SWIPE_PLACED, true).apply();
+                        } else if ("R".equals(label)) {
+                            refillButton.x = newX; refillButton.y = newY;
+                            refillPlaced = true;
+                            prefs.edit().putInt(PREF_REFILL_X, newX).putInt(PREF_REFILL_Y, newY)
+                                    .putBoolean(PREF_REFILL_PLACED, true).apply();
+                        }
+                        Toast.makeText(OverlayService.this, "✅ Position gespeichert", Toast.LENGTH_SHORT).show();
+                        return true;
+                }
+                return false;
+            }
+        });
+        return marker;
+    }
+
+    private void restoreMarkers() {
+        // Marker nur wiederherstellen, wenn schon gesetzt (aber nicht automatisch einblenden,
+        // damit sie nicht stören). Der Nutzer kann sie über die Buttons einblenden.
+    }
+
+    // ============ UI-UPDATES ============
+    private void updateStatus(String text) {
+        if (tvStatus != null) tvStatus.setText(text);
+    }
+
+    private void updateCountdown(String text) {
+        if (tvCountdown != null) tvCountdown.setText(text);
+    }
+
+    private void updateCycle() {
+        if (tvCycle != null) tvCycle.setText("Zyklus: " + cycleCount);
+    }
+
+    private void updateOcrResult(String text) {
+        if (tvOcrResult != null) tvOcrResult.setText("OCR:" + text);
+    }
+
+    private void updateRate() {
+        if (tvRate != null) tvRate.setText(String.format("Rate: %.2f GB/Min", averageConsumptionRate));
+    }
+
+    // ============ POSITIONEN LADEN ============
+    private void loadPositions() {
+        swipeStart.x = prefs.getInt(PREF_SWIPE_START_X, 0);
+        swipeStart.y = prefs.getInt(PREF_SWIPE_START_Y, 0);
+        swipeEnd.x = prefs.getInt(PREF_SWIPE_END_X, 0);
+        swipeEnd.y = prefs.getInt(PREF_SWIPE_END_Y, 0);
+        refillButton.x = prefs.getInt(PREF_REFILL_X, 500);
+        refillButton.y = prefs.getInt(PREF_REFILL_Y, 500);
+        swipePlaced = prefs.getBoolean(PREF_SWIPE_PLACED, false);
+        refillPlaced = prefs.getBoolean(PREF_REFILL_PLACED, false);
+    }
+}
