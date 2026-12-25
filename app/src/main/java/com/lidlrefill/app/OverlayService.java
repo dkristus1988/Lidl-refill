@@ -1227,10 +1227,10 @@ public class OverlayService extends AccessibilityService {
         btnStartAuto = makeButton("▶ Auto-Start");
         btnStopAuto = makeButton("⏹ Auto-Stop");
         btnOcrNow = makeButton("📸 OCR jetzt");
-        btnSwipePlace = makeButton("🎯 Swipe (Strich)");
-        btnRefillPlace = makeButton("🎯 Refill");
-        btnSwipeTest = makeButton("▶ Swipe-Test");
-        btnRefillTest = makeButton("▶ Refill-Test");
+        btnSwipePlace = makeButton("S");
+        btnRefillPlace = makeButton("R");
+        btnSwipeTest = makeButton("S-Test");
+        btnRefillTest = makeButton("R-Test");
         btnCrop = makeButton("✂️ Crop");
         btnClose = makeButton("✖ Schließen");
 
