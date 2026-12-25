@@ -976,8 +976,11 @@ public class OverlayService extends AccessibilityService {
                             updateOcrResult(" Text: " + diagnosticText);
                             updateStatus("⚠️ Kein GB-Wert. Erkannter Text wird angezeigt.");
                         }
-                        Log.w(TAG, "Kein GB/MB-Wert erkannt. OCR-Text: " + resultText);
-                        if (isRunning) scheduleRetryAfterError();
+                        Log.w(TAG, "Kein GB/MB-Wert erkannt. OCR-Text: " + resultText
+                                + ", isRunning=" + isRunning);
+                        // Bei fehlendem Messwert den Backup-Countdown immer sichtbar starten.
+                        // Der nächste Swipe wird nach Ablauf weiterhin nur im Automatikmodus ausgeführt.
+                        scheduleRetryAfterError();
                     }
                     if (!finalScaledBitmap.isRecycled()) finalScaledBitmap.recycle();
                 })
