@@ -1153,10 +1153,11 @@ public class OverlayService extends AccessibilityService {
         panel.setElevation(dp(10));
 
         TextView header = new TextView(this);
-        header.setText("  LIDL REFILL  ⋮⋮");
+        header.setText("LIDL REFILL  ⋮⋮");
         header.setTextColor(Color.WHITE);
         header.setTextSize(15);
         header.setTypeface(null, Typeface.BOLD);
+        header.setGravity(Gravity.CENTER);
         header.setPadding(dp(8), dp(10), dp(8), dp(10));
         header.setBackground(roundedBg(Color.parseColor("#FF263B59"), 12));
 
@@ -1198,15 +1199,28 @@ public class OverlayService extends AccessibilityService {
         tvRate = makeTextView("Rate: 0.04 GB/Min");
 
         panel.addView(tvStatus);
-        panel.addView(tvCountdown);
-        panel.addView(tvCycle);
-        panel.addView(tvOcrResult);
-        panel.addView(tvRate);
+
+        // Statuswerte übersichtlich in zwei Spalten anordnen.
+        LinearLayout metricsRow1 = new LinearLayout(this);
+        metricsRow1.setOrientation(LinearLayout.HORIZONTAL);
+        tvCountdown.setMaxLines(1);
+        tvCycle.setMaxLines(1);
+        metricsRow1.addView(tvCountdown, weightParams());
+        metricsRow1.addView(tvCycle, weightParams());
+        panel.addView(metricsRow1);
+
+        LinearLayout metricsRow2 = new LinearLayout(this);
+        metricsRow2.setOrientation(LinearLayout.HORIZONTAL);
+        tvOcrResult.setMaxLines(1);
+        tvRate.setMaxLines(1);
+        metricsRow2.addView(tvOcrResult, weightParams());
+        metricsRow2.addView(tvRate, weightParams());
+        panel.addView(metricsRow2);
 
         btnStartAuto = makeButton("▶ Auto-Start");
         btnStopAuto = makeButton("⏹ Auto-Stop");
         btnOcrNow = makeButton("📸 OCR jetzt");
-        btnSwipePlace = makeButton("🎯 Swipe (Strich)");
+        btnSwipePlace = makeButton("🎯 Swipe-Strich setzen");
         btnRefillPlace = makeButton("🎯 Refill");
         btnSwipeTest = makeButton("▶ Swipe-Test");
         btnRefillTest = makeButton("▶ Refill-Test");
