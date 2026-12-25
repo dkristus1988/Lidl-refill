@@ -1030,8 +1030,11 @@ public class OverlayService extends AccessibilityService {
         if (availableBuffer <= 0) return 0L;
         double waitMinutes = availableBuffer / averageConsumptionRate;
         if (Double.isNaN(waitMinutes) || waitMinutes <= 0) return getHumanFallbackWaitTime();
-        waitMinutes = Math.max(3, Math.min(5, waitMinutes));
-        return (long) (waitMinutes * 60 * 1000);
+        // Use roughly half of the calculated time, with a small random
+        // variation (40-50% of the estimate) so the interval is not predictable.
+        double factor = 0.40 + (random.nextDouble() * 0.10);
+        double randomizedWaitMinutes = waitMinutes * factor;
+        return (long) (randomizedWaitMinutes * 60 * 1000);
     }
 
     private long getHumanFallbackWaitTime() {
