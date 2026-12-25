@@ -746,7 +746,7 @@ public class OverlayService extends AccessibilityService {
         Bitmap cropped = createPartialScreenshot(fullBitmap);
         fullBitmap.recycle();
         if (cropped == null) {
-            deleteScreenshotAfterSuccessfulOcr();
+            deleteScreenshotAfterOcr();
             isProcessing = false;
             updateStatus("❌ OCR-Ausschnitt ungültig – Crop-Bereich prüfen");
             scheduleRetryAfterError();
@@ -872,7 +872,7 @@ public class OverlayService extends AccessibilityService {
         }
     }
 
-    private void deleteScreenshotAfterSuccessfulOcr() {
+    private void deleteScreenshotAfterOcr() {
         File screenshot = lastScreenshotFile;
         lastScreenshotFile = null;
         if (screenshot == null) return;
@@ -930,7 +930,7 @@ public class OverlayService extends AccessibilityService {
                     Double volume = parseVolume(resultText);
                     // OCR ist abgeschlossen: die temporäre Aufnahme wird unabhängig
                     // davon entfernt, ob ein GB-Wert erkannt wurde.
-                    deleteScreenshotAfterSuccessfulOcr();
+                    deleteScreenshotAfterOcr();
                     isProcessing = false;
 
                     if (volume != null) {
@@ -958,7 +958,7 @@ public class OverlayService extends AccessibilityService {
                     if (!finalScaledBitmap.isRecycled()) finalScaledBitmap.recycle();
                 })
                 .addOnFailureListener(e -> {
-                    deleteScreenshotAfterSuccessfulOcr();
+                    deleteScreenshotAfterOcr();
                     isProcessing = false;
                     updateStatus("❌ OCR Fehler – warte 3-5 Min");
                     if (!finalScaledBitmap.isRecycled()) finalScaledBitmap.recycle();
