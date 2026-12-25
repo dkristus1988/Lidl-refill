@@ -1253,7 +1253,7 @@ public class OverlayService extends AccessibilityService {
         btnStopAuto.setBackground(roundedBg(Color.parseColor("#FFD32F2F"), 12));
         btnSwipePlace = makeButton("S");
         btnRefillPlace = makeButton("R");
-        btnSwipeTest = makeButton("S-Test");
+        btnSwipeTest = makeButton("Swipe+OCR Test");
         btnRefillTest = makeButton("R-Test");
         btnCrop = makeButton("✂️ Crop");
         btnClose = makeButton("✖ Schließen");
