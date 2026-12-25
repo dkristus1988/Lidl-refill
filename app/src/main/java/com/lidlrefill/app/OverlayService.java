@@ -914,10 +914,8 @@ public class OverlayService extends AccessibilityService {
                     lastOcrText = resultText;
                     Log.d(TAG, "OCR Rohtext:\n" + resultText);
 
-                    // OCR wurde erfolgreich abgeschlossen. Das Bild wird jetzt
-                    // nicht mehr benötigt und aus dem privaten App-Speicher gelöscht.
-                    deleteScreenshotAfterSuccessfulOcr();
-
+                    // Screenshot absichtlich behalten, damit der erkannte Bildinhalt
+                    // bei Problemen auf HONOR/Xiaomi kontrolliert werden kann.
                     Double volume = parseVolume(resultText);
                     isProcessing = false;
 
@@ -932,8 +930,18 @@ public class OverlayService extends AccessibilityService {
                         handleVolumeCheck(volume);
                     } else {
                         lastDetectedVolume = 0.0;
-                        updateOcrResult(" Kein GB-Wert");
-                        updateStatus("⚠️ Kein Wert – warte 3-5 Min");
+                        String diagnosticText = resultText == null ? "" : resultText.trim();
+                        if (diagnosticText.length() > 100) {
+                            diagnosticText = diagnosticText.substring(0, 100) + "…";
+                        }
+                        if (diagnosticText.isEmpty()) {
+                            updateOcrResult(" Kein Text erkannt");
+                            updateStatus("⚠️ OCR erkennt keinen Text – Screenshot bleibt gespeichert");
+                        } else {
+                            updateOcrResult(" Text: " + diagnosticText);
+                            updateStatus("⚠️ Kein GB-Wert. Erkannter Text wird angezeigt.");
+                        }
+                        Log.w(TAG, "Kein GB/MB-Wert erkannt. OCR-Text: " + resultText);
                         if (isRunning) scheduleRetryAfterError();
                     }
                     if (!finalScaledBitmap.isRecycled()) finalScaledBitmap.recycle();
