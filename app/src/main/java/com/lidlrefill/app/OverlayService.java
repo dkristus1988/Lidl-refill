@@ -63,7 +63,7 @@ public class OverlayService extends AccessibilityService {
     private FrameLayout floatingView;
     private LinearLayout panel;
     private TextView tvStatus, tvCountdown, tvCycle, tvOcrResult, tvRate;
-    private Button btnSwipePlace, btnRefillPlace, btnOcrNow;
+    private Button btnSwipePlace, btnRefillPlace;
     private Button btnSwipeTest, btnRefillTest, btnStopAuto, btnStartAuto;
     private Button btnClose, btnCrop;
 
@@ -1251,7 +1251,6 @@ public class OverlayService extends AccessibilityService {
         btnStartAuto.setBackground(roundedBg(Color.parseColor("#FF2E9D50"), 12));
         btnStopAuto = makeButton("Bot-Aus");
         btnStopAuto.setBackground(roundedBg(Color.parseColor("#FFD32F2F"), 12));
-        btnOcrNow = makeButton("📸 OCR jetzt");
         btnSwipePlace = makeButton("S");
         btnRefillPlace = makeButton("R");
         btnSwipeTest = makeButton("S-Test");
@@ -1268,8 +1267,8 @@ public class OverlayService extends AccessibilityService {
 
         LinearLayout row2 = new LinearLayout(this);
         row2.setOrientation(LinearLayout.HORIZONTAL);
-        row2.addView(btnOcrNow, weightParams());
-        row2.addView(btnCrop, weightParams());
+        row2.addView(btnCrop, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         panel.addView(row2);
 
         LinearLayout row3 = new LinearLayout(this);
@@ -1306,14 +1305,6 @@ public class OverlayService extends AccessibilityService {
             cancelCountdown();
             handler.removeCallbacksAndMessages(null);
             updateStatus("⏹ Bot gestoppt");
-        });
-        btnOcrNow.setContentDescription("Screenshot aufnehmen und OCR starten");
-        btnOcrNow.setMinHeight(dp(54));
-        btnOcrNow.setOnClickListener(v -> {
-            Log.i(TAG, "OCR-Jetzt Button onClick ausgelöst");
-            updateStatus("📸 OCR-Knopf erkannt – starte Aufnahme...");
-            Toast.makeText(OverlayService.this, "OCR-Knopf erkannt – starte Aufnahme", Toast.LENGTH_SHORT).show();
-            performScreenshotAndOcr();
         });
         btnSwipePlace.setOnClickListener(v -> showPlacementUi(PlacementMode.SWIPE));
         btnRefillPlace.setOnClickListener(v -> showPlacementUi(PlacementMode.REFILL));
