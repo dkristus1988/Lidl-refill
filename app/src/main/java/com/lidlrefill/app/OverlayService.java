@@ -1241,14 +1241,24 @@ public class OverlayService extends AccessibilityService {
 
         LinearLayout metricsRow = new LinearLayout(this);
         metricsRow.setOrientation(LinearLayout.HORIZONTAL);
-        LinearLayout.LayoutParams ocrParams = weightParams();
-        ocrParams.rightMargin = dp(12);
+        LinearLayout.LayoutParams metricsRowParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        panel.addView(metricsRow, metricsRowParams);
+
+        LinearLayout.LayoutParams ocrParams = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.0f);
+        ocrParams.setMargins(dp(2), dp(2), dp(12), dp(2));
         metricsRow.addView(tvOcrResult, ocrParams);
-        LinearLayout.LayoutParams rateParams = weightParams();
-        rateParams.rightMargin = dp(12);
+
+        LinearLayout.LayoutParams rateParams = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.5f);
+        rateParams.setMargins(0, dp(2), dp(12), dp(2));
         metricsRow.addView(tvRate, rateParams);
-        metricsRow.addView(tvCycle, weightParams());
-        panel.addView(metricsRow);
+
+        LinearLayout.LayoutParams cycleParams = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.8f);
+        cycleParams.setMargins(0, dp(2), dp(2), dp(2));
+        metricsRow.addView(tvCycle, cycleParams);
 
         btnStartAuto = makeButton("Bot-Ein");
         btnStartAuto.setBackground(roundedBg(Color.parseColor("#FF2E9D50"), 12));
