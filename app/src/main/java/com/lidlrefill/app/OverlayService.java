@@ -1242,7 +1242,9 @@ public class OverlayService extends AccessibilityService {
         LinearLayout metricsRow = new LinearLayout(this);
         metricsRow.setOrientation(LinearLayout.HORIZONTAL);
         metricsRow.addView(tvOcrResult, weightParams());
-        metricsRow.addView(tvRate, weightParams());
+        LinearLayout.LayoutParams rateParams = weightParams();
+        rateParams.rightMargin = dp(8);
+        metricsRow.addView(tvRate, rateParams);
         metricsRow.addView(tvCycle, weightParams());
         panel.addView(metricsRow);
 
