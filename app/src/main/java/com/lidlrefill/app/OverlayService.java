@@ -1239,13 +1239,12 @@ public class OverlayService extends AccessibilityService {
             metric.setPadding(0, dp(3), 0, dp(3));
         }
 
-        panel.addView(tvCycle);
-
-        LinearLayout metricsRow2 = new LinearLayout(this);
-        metricsRow2.setOrientation(LinearLayout.HORIZONTAL);
-        metricsRow2.addView(tvOcrResult, weightParams());
-        metricsRow2.addView(tvRate, weightParams());
-        panel.addView(metricsRow2);
+        LinearLayout metricsRow = new LinearLayout(this);
+        metricsRow.setOrientation(LinearLayout.HORIZONTAL);
+        metricsRow.addView(tvOcrResult, weightParams());
+        metricsRow.addView(tvRate, weightParams());
+        metricsRow.addView(tvCycle, weightParams());
+        panel.addView(metricsRow);
 
         btnStartAuto = makeButton("Bot-Ein");
         btnStartAuto.setBackground(roundedBg(Color.parseColor("#FF2E9D50"), 12));
