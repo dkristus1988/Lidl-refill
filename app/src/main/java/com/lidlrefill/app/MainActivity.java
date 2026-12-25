@@ -54,7 +54,7 @@ public class MainActivity extends AppCompatActivity {
             requestStoragePermission();
         });
 
-        btnRequestStorage.setOnClickListener(v -> requestStoragePermission());
+        btnRequestStorage.setOnClickListener(v -> openAppInfo());
 
         btnRefreshAccessibility.setOnClickListener(v -> {
             Toast.makeText(this, "🔧 Accessibility wird aktualisiert...", Toast.LENGTH_SHORT).show();
@@ -84,6 +84,12 @@ public class MainActivity extends AppCompatActivity {
         });
 
         updatePermissionStatus();
+    }
+
+    private void openAppInfo() {
+        Intent intent = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
+        intent.setData(Uri.parse("package:" + getPackageName()));
+        startActivity(intent);
     }
 
     private void requestStoragePermission() {
