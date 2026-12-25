@@ -1200,19 +1200,26 @@ public class OverlayService extends AccessibilityService {
 
         panel.addView(tvStatus);
 
-        // Statuswerte übersichtlich in zwei Spalten anordnen.
+        // Kompakte Messwertanzeige: links Wartezeit/OCR, rechts Zyklus/Rate.
+        // Kleine Schrift und minimale Innenabstände verhindern Umbrüche
+        // auf dem schmalen Overlay.
+        TextView[] metricViews = {tvCountdown, tvCycle, tvOcrResult, tvRate};
+        for (TextView metric : metricViews) {
+            metric.setTextSize(10);
+            metric.setMaxLines(1);
+            metric.setSingleLine(true);
+            metric.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
+            metric.setPadding(0, dp(3), 0, dp(3));
+        }
+
         LinearLayout metricsRow1 = new LinearLayout(this);
         metricsRow1.setOrientation(LinearLayout.HORIZONTAL);
-        tvCountdown.setMaxLines(1);
-        tvCycle.setMaxLines(1);
         metricsRow1.addView(tvCountdown, weightParams());
         metricsRow1.addView(tvCycle, weightParams());
         panel.addView(metricsRow1);
 
         LinearLayout metricsRow2 = new LinearLayout(this);
         metricsRow2.setOrientation(LinearLayout.HORIZONTAL);
-        tvOcrResult.setMaxLines(1);
-        tvRate.setMaxLines(1);
         metricsRow2.addView(tvOcrResult, weightParams());
         metricsRow2.addView(tvRate, weightParams());
         panel.addView(metricsRow2);
@@ -1220,7 +1227,7 @@ public class OverlayService extends AccessibilityService {
         btnStartAuto = makeButton("▶ Auto-Start");
         btnStopAuto = makeButton("⏹ Auto-Stop");
         btnOcrNow = makeButton("📸 OCR jetzt");
-        btnSwipePlace = makeButton("🎯 Swipe-Strich setzen");
+        btnSwipePlace = makeButton("🎯 Swipe (Strich)");
         btnRefillPlace = makeButton("🎯 Refill");
         btnSwipeTest = makeButton("▶ Swipe-Test");
         btnRefillTest = makeButton("▶ Refill-Test");
