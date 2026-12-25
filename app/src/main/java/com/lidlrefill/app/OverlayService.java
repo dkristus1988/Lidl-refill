@@ -965,10 +965,10 @@ public class OverlayService extends AccessibilityService {
                         handleVolumeCheck(volume);
                     } else {
                         lastDetectedVolume = 0.0;
-                        // Bei jedem OCR-Durchlauf ohne Zahl nur den kurzen Hinweis anzeigen.
-                        // Der erkannte Rohtext wird nicht in der OCR-Zeile ausgegeben.
-                        updateOcrResult(" Keine Zahl");
-                        updateStatus("⚠️ Keine Zahl");
+                        // Ohne erkannten GB-Wert bleibt die OCR-Anzeige neutral.
+                        // Die Backup-Wartezeit wird ausschließlich im Status-Countdown angezeigt.
+                        updateOcrResult(" --");
+                        updateStatus("⚠️ Keine Zahl erkannt – Backup aktiv");
                         Log.w(TAG, "Kein GB/MB-Wert erkannt. OCR-Text: " + resultText
                                 + ", isRunning=" + isRunning);
                         // Bei fehlendem Messwert den Backup-Countdown immer sichtbar starten.
