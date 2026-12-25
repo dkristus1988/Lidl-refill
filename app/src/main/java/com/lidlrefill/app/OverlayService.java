@@ -1232,7 +1232,7 @@ public class OverlayService extends AccessibilityService {
         // auf dem schmalen Overlay.
         TextView[] metricViews = {tvCycle, tvOcrResult, tvRate};
         for (TextView metric : metricViews) {
-            metric.setTextSize(10);
+            metric.setTextSize(9);
             metric.setMaxLines(1);
             metric.setSingleLine(true);
             metric.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
@@ -1246,17 +1246,17 @@ public class OverlayService extends AccessibilityService {
         panel.addView(metricsRow, metricsRowParams);
 
         LinearLayout.LayoutParams ocrParams = new LinearLayout.LayoutParams(
-                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.0f);
-        ocrParams.setMargins(dp(2), dp(2), dp(12), dp(2));
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.3f);
+        ocrParams.setMargins(dp(2), dp(2), dp(6), dp(2));
         metricsRow.addView(tvOcrResult, ocrParams);
 
         LinearLayout.LayoutParams rateParams = new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.5f);
-        rateParams.setMargins(0, dp(2), dp(12), dp(2));
+        rateParams.setMargins(0, dp(2), dp(6), dp(2));
         metricsRow.addView(tvRate, rateParams);
 
         LinearLayout.LayoutParams cycleParams = new LinearLayout.LayoutParams(
-                0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.8f);
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.7f);
         cycleParams.setMargins(0, dp(2), dp(2), dp(2));
         metricsRow.addView(tvCycle, cycleParams);
 
