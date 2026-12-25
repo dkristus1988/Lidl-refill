@@ -1113,7 +1113,8 @@ public class OverlayService extends AccessibilityService {
         panel = new LinearLayout(this);
         panel.setOrientation(LinearLayout.VERTICAL);
         panel.setPadding(dp(10), dp(8), dp(10), dp(10));
-        panel.setBackground(roundedBg(Color.parseColor("#CC1E1E1E"), 14));
+        panel.setClickable(true);
+        panel.setBackground(roundedBg(Color.parseColor("#E61E1E1E"), 14));
 
         TextView header = new TextView(this);
         header.setText("  Lidl Refill  ⋮⋮");
@@ -1213,8 +1214,12 @@ public class OverlayService extends AccessibilityService {
             handler.removeCallbacksAndMessages(null);
             updateStatus("⏹ Auto gestoppt");
         });
+        btnOcrNow.setContentDescription("Screenshot aufnehmen und OCR starten");
+        btnOcrNow.setMinHeight(dp(54));
         btnOcrNow.setOnClickListener(v -> {
             Log.i(TAG, "OCR-Jetzt Button onClick ausgelöst");
+            updateStatus("📸 OCR-Knopf erkannt – starte Aufnahme...");
+            Toast.makeText(OverlayService.this, "OCR-Knopf erkannt – starte Aufnahme", Toast.LENGTH_SHORT).show();
             performScreenshotAndOcr();
         });
         btnSwipePlace.setOnClickListener(v -> showPlacementUi(PlacementMode.SWIPE));
@@ -1234,6 +1239,9 @@ public class OverlayService extends AccessibilityService {
         params.gravity = Gravity.TOP | Gravity.START;
         params.x = 0;
         params.y = dp(80);
+        // Keep the overlay fully opaque to avoid vendor-specific touch rejection
+        // caused by partially transparent application windows.
+        params.alpha = 1.0f;
 
         try {
             windowManager.addView(floatingView, params);
@@ -1488,15 +1496,22 @@ public class OverlayService extends AccessibilityService {
     private Button makeButton(String text) {
         Button b = new Button(this);
         b.setText(text);
-        b.setTextSize(11);
+        b.setTextSize(12);
         b.setTextColor(Color.WHITE);
         b.setAllCaps(false);
+        b.setGravity(Gravity.CENTER);
+        b.setMinHeight(dp(48));
+        b.setMinimumHeight(dp(48));
+        b.setPadding(dp(8), dp(8), dp(8), dp(8));
+        b.setIncludeFontPadding(true);
+        b.setClickable(true);
+        b.setFocusable(true);
+        b.setFilterTouchesWhenObscured(false);
         b.setBackground(roundedBg(Color.parseColor("#FF2F6FED"), 8));
-        b.setPadding(dp(6), dp(4), dp(6), dp(4));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.setMargins(dp(2), dp(2), dp(2), dp(2));
+        lp.setMargins(dp(3), dp(3), dp(3), dp(3));
         b.setLayoutParams(lp);
         return b;
     }
