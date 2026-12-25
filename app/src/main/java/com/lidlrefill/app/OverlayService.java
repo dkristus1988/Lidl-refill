@@ -1158,6 +1158,12 @@ public class OverlayService extends AccessibilityService {
         panel.addView(header);
 
         tvStatus = makeTextView("● Bereit");
+        // Screenshot-Diagnose auf kleinen Displays gut lesbar darstellen.
+        tvStatus.setTextSize(16);
+        tvStatus.setMaxLines(3);
+        tvStatus.setMinHeight(dp(48));
+        tvStatus.setPadding(dp(6), dp(6), dp(6), dp(6));
+        tvStatus.setBackground(roundedBg(Color.parseColor("#EE202020"), 8));
         tvCountdown = makeTextView("⏱ Warte: --:--");
         tvCycle = makeTextView("Zyklus: 0");
         tvOcrResult = makeTextView("OCR: --");
