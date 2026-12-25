@@ -145,7 +145,7 @@ public class OverlayService extends AccessibilityService {
 
     // ============ ZEITEN ============
     private static final long WAIT_AFTER_REFILL_CLICK = 5000;
-    private static final long WAIT_AFTER_SWIPE = 5000;
+    private static final long WAIT_AFTER_SWIPE = 10000;
     private static final long SCREENSHOT_SAVE_DELAY = 10000;
     private static final long HIDE_BEFORE_SCREENSHOT_DELAY = 350;
     private static final long WAIT_AFTER_REFILL_LONG_MIN = 3 * 60 * 1000;
