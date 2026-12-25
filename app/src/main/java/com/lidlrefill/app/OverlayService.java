@@ -1272,15 +1272,17 @@ public class OverlayService extends AccessibilityService {
         btnCrop.setOnClickListener(v -> startCropMode());
         btnClose.setOnClickListener(v -> stopAutoAndClose());
 
+        // Compact overlay: use about one third of the display width and center it.
+        int overlayWidth = Math.max(dp(240), screenWidth / 3);
         WindowManager.LayoutParams params = new WindowManager.LayoutParams(
-                Math.max(dp(240), screenWidth - dp(24)),
+                overlayWidth,
                 WindowManager.LayoutParams.WRAP_CONTENT,
                 overlayType(),
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
                         | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
                 PixelFormat.TRANSLUCENT);
-        params.gravity = Gravity.TOP | Gravity.START;
-        params.x = dp(12);
+        params.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
+        params.x = 0;
         params.y = dp(80);
         // Keep the overlay fully opaque to avoid vendor-specific touch rejection
         // caused by partially transparent application windows.
