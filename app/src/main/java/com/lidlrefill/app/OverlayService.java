@@ -1301,7 +1301,7 @@ public class OverlayService extends AccessibilityService {
             isRunning = false;
             cancelCountdown();
             handler.removeCallbacksAndMessages(null);
-            updateStatus("⏹ Auto gestoppt");
+            updateStatus("⏹ Bot gestoppt");
         });
         btnOcrNow.setContentDescription("Screenshot aufnehmen und OCR starten");
         btnOcrNow.setMinHeight(dp(54));
