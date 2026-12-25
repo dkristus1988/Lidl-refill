@@ -138,6 +138,7 @@ public class OverlayService extends AccessibilityService {
     private String statusMessage = "● Bereit";
     private String countdownText = null;
     private boolean backupCountdown = false;
+    private int consecutiveOcrMisses = 0;
 
     // ============ OCR ============
     private TextRecognizer textRecognizer;
@@ -959,6 +960,7 @@ public class OverlayService extends AccessibilityService {
                     isProcessing = false;
 
                     if (volume != null) {
+                        consecutiveOcrMisses = 0;
                         lastDetectedVolume = volume;
                         updateConsumptionHistory(volume);
                         updateOcrResult(" " + String.format(Locale.US, "%.2f", volume) + " GB");
@@ -971,9 +973,20 @@ public class OverlayService extends AccessibilityService {
                         updateOcrResult(" --");
                         Log.w(TAG, "Kein GB/MB-Wert erkannt. OCR-Text: " + resultText
                                 + ", isRunning=" + isRunning);
-                        // Countdown zuerst starten; Statusmeldung danach setzen.
-                        scheduleRetryAfterError();
-                        updateStatus("⚠️ Keine Zahl erkannt – Backup aktiv");
+                        consecutiveOcrMisses++;
+                        Log.w(TAG, "OCR ohne Zahl, aufeinanderfolgender Fehlversuch: "
+                                + consecutiveOcrMisses);
+                        if (consecutiveOcrMisses >= 2) {
+                            // Wie beim Bot-Aus-Button anhalten und laufende Timer abbrechen.
+                            isRunning = false;
+                            cancelCountdown();
+                            handler.removeCallbacksAndMessages(null);
+                            updateStatus("⏹ Bot gestoppt");
+                        } else {
+                            // Beim ersten Fehlschlag einmalig die Backup-Wartezeit starten.
+                            scheduleRetryAfterError();
+                            updateStatus("⚠️ Keine Zahl erkannt – Backup aktiv");
+                        }
                     }
                     if (!finalScaledBitmap.isRecycled()) finalScaledBitmap.recycle();
                 })
@@ -1319,6 +1332,7 @@ public class OverlayService extends AccessibilityService {
                 return;
             }
             isRunning = true;
+            consecutiveOcrMisses = 0;
             updateStatus("🔄 Auto gestartet");
             performScreenshotAndOcr();
         });
