@@ -1124,7 +1124,7 @@ public class OverlayService extends AccessibilityService {
         long totalSecs = Math.max(0, (remainingMs + 999) / 1000);
         long mins = totalSecs / 60;
         long secs = totalSecs % 60;
-        countdownText = String.format(Locale.US, "⏱ Nächster Check in %d:%02d", mins, secs);
+        countdownText = String.format(Locale.US, "⏳ Wartezeit: %d:%02d", mins, secs);
         renderStatus();
     }
 
@@ -1632,7 +1632,7 @@ public class OverlayService extends AccessibilityService {
 
     private void renderStatus() {
         if (tvStatus == null) return;
-        tvStatus.setText(countdownText == null ? statusMessage : statusMessage + "\n" + countdownText);
+        tvStatus.setText(countdownText == null ? statusMessage : countdownText);
     }
 
     private void updateCycle() {
