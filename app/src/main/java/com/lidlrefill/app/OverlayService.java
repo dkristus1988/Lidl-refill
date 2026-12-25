@@ -1254,6 +1254,9 @@ public class OverlayService extends AccessibilityService {
         btnSwipePlace = makeButton("S");
         btnRefillPlace = makeButton("R");
         btnSwipeTest = makeButton("Swipe+OCR Test");
+        btnSwipeTest.setTextSize(10);
+        btnSwipeTest.setSingleLine(true);
+        btnSwipeTest.setIncludeFontPadding(false);
         btnRefillTest = makeButton("R-Test");
         btnCrop = makeButton("✂️ Crop");
         btnClose = makeButton("✖ Schließen");
