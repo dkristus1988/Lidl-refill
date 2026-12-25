@@ -1142,17 +1142,23 @@ public class OverlayService extends AccessibilityService {
 
         panel = new LinearLayout(this);
         panel.setOrientation(LinearLayout.VERTICAL);
-        panel.setPadding(dp(10), dp(8), dp(10), dp(10));
+        panel.setPadding(dp(12), dp(10), dp(12), dp(12));
         panel.setClickable(true);
-        panel.setBackground(roundedBg(Color.parseColor("#E61E1E1E"), 14));
+        GradientDrawable panelBg = new GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{Color.parseColor("#F02A3444"), Color.parseColor("#F018202C")});
+        panelBg.setCornerRadius(dp(20));
+        panelBg.setStroke(dp(1), Color.parseColor("#665B8DEF"));
+        panel.setBackground(panelBg);
+        panel.setElevation(dp(10));
 
         TextView header = new TextView(this);
-        header.setText("  Lidl Refill  ⋮⋮");
+        header.setText("  LIDL REFILL  ⋮⋮");
         header.setTextColor(Color.WHITE);
-        header.setTextSize(14);
+        header.setTextSize(15);
         header.setTypeface(null, Typeface.BOLD);
-        header.setPadding(dp(4), dp(6), dp(4), dp(6));
-        header.setBackground(roundedBg(Color.parseColor("#FF333333"), 10));
+        header.setPadding(dp(8), dp(10), dp(8), dp(10));
+        header.setBackground(roundedBg(Color.parseColor("#FF263B59"), 12));
 
         header.setOnTouchListener(new View.OnTouchListener() {
             float startX, startY;
@@ -1233,7 +1239,8 @@ public class OverlayService extends AccessibilityService {
 
         panel.addView(btnClose);
 
-        floatingView.addView(panel);
+        floatingView.addView(panel, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         btnStartAuto.setOnClickListener(v -> {
             if (!swipePlaced || !refillPlaced) {
@@ -1266,14 +1273,14 @@ public class OverlayService extends AccessibilityService {
         btnClose.setOnClickListener(v -> stopAutoAndClose());
 
         WindowManager.LayoutParams params = new WindowManager.LayoutParams(
-                WindowManager.LayoutParams.WRAP_CONTENT,
+                Math.max(dp(240), screenWidth - dp(24)),
                 WindowManager.LayoutParams.WRAP_CONTENT,
                 overlayType(),
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
                         | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
                 PixelFormat.TRANSLUCENT);
         params.gravity = Gravity.TOP | Gravity.START;
-        params.x = 0;
+        params.x = dp(12);
         params.y = dp(80);
         // Keep the overlay fully opaque to avoid vendor-specific touch rejection
         // caused by partially transparent application windows.
@@ -1536,14 +1543,15 @@ public class OverlayService extends AccessibilityService {
         b.setTextColor(Color.WHITE);
         b.setAllCaps(false);
         b.setGravity(Gravity.CENTER);
-        b.setMinHeight(dp(48));
-        b.setMinimumHeight(dp(48));
+        b.setMinHeight(dp(50));
+        b.setMinimumHeight(dp(50));
         b.setPadding(dp(8), dp(8), dp(8), dp(8));
         b.setIncludeFontPadding(true);
         b.setClickable(true);
         b.setFocusable(true);
         b.setFilterTouchesWhenObscured(false);
-        b.setBackground(roundedBg(Color.parseColor("#FF2F6FED"), 8));
+        b.setBackground(roundedBg(Color.parseColor("#FF356FE8"), 12));
+        b.setElevation(dp(2));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT);
