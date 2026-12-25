@@ -2,8 +2,10 @@ name: Build Android APK
 
 on:
   push:
-    branches: [ main, master ]
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   build:
@@ -13,44 +15,66 @@ jobs:
       - name: Code auschecken
         uses: actions/checkout@v4
 
-      - name: ☕ JDK 17 installieren
+      - name: JDK 17 installieren
         uses: actions/setup-java@v4
         with:
-          distribution: 'temurin'
+          distribution: temurin
           java-version: '17'
 
       - name: Android SDK einrichten
-        uses: android-actions/setup-android@v4
+        uses: android-actions/setup-android@v3
 
-      - name: Keystore dekodieren
-        run: echo "${{ secrets.KEYSTORE_B64 }}" | base64 --decode > ${{ github.workspace }}/release.keystore
-
-      - name: key.properties erstellen
+      - name: Release-Keystore und key.properties einrichten
+        shell: bash
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          echo "storeFile=${{ github.workspace }}/release.keystore" > ${{ github.workspace }}/key.properties
-          echo "storePassword=${{ secrets.KEYSTORE_PASSWORD }}" >> ${{ github.workspace }}/key.properties
-          echo "keyAlias=${{ secrets.KEY_ALIAS }}" >> ${{ github.workspace }}/key.properties
-          echo "keyPassword=${{ secrets.KEY_PASSWORD }}" >> ${{ github.workspace }}/key.properties
+          set -euo pipefail
+          if [[ -z "$KEYSTORE_B64" || -z "$KEYSTORE_PASSWORD" || -z "$KEY_ALIAS" || -z "$KEY_PASSWORD" ]]; then
+            echo "::error::Release-Signierung fehlt. Bitte KEYSTORE_B64, KEYSTORE_PASSWORD, KEY_ALIAS und KEY_PASSWORD als GitHub Actions Secrets einrichten."
+            exit 1
+          fi
 
-      - name: Debug key.properties
-        run: |
-          echo "Workspace: ${{ github.workspace }}"
-          echo "--- Inhalt key.properties ---"
-          cat ${{ github.workspace }}/key.properties || true
-          echo "--- Ende ---"
-          ls -la ${{ github.workspace }}/release.keystore || true
+          KEYSTORE_PATH="$RUNNER_TEMP/lidl-refill-release.keystore"
+          printf '%s' "$KEYSTORE_B64" | base64 --decode > "$KEYSTORE_PATH"
+          test -s "$KEYSTORE_PATH"
+          keytool -list -keystore "$KEYSTORE_PATH" -storepass "$KEYSTORE_PASSWORD" -alias "$KEY_ALIAS" >/dev/null
+
+          {
+            printf 'storeFile=%s\n' "$KEYSTORE_PATH"
+            printf 'storePassword=%s\n' "$KEYSTORE_PASSWORD"
+            printf 'keyAlias=%s\n' "$KEY_ALIAS"
+            printf 'keyPassword=%s\n' "$KEY_PASSWORD"
+          } > key.properties
 
       - name: Gradle ausführbar machen
-        run: chmod +x gradlew
+        run: chmod +x ./gradlew
 
       - name: Gradle-Cache einrichten
         uses: gradle/actions/setup-gradle@v4
 
       - name: Release APK bauen
-        run: ./gradlew assembleRelease
+        run: ./gradlew --no-daemon clean assembleRelease
+
+      - name: APK-Signatur prüfen
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK="$(find app/build/outputs/apk/release -maxdepth 1 -type f -name '*.apk' -print -quit)"
+          if [[ -z "$APK" ]]; then
+            echo "::error::Keine Release-APK gefunden."
+            exit 1
+          fi
+          BUILD_TOOLS="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
+          "$BUILD_TOOLS/apksigner" verify --verbose "$APK"
 
       - name: Release APK hochladen
         uses: actions/upload-artifact@v4
         with:
           name: LidlRefill-Release
           path: app/build/outputs/apk/release/*.apk
+          if-no-files-found: error
+          retention-days: 14
