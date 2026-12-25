@@ -137,6 +137,7 @@ public class OverlayService extends AccessibilityService {
     private int countdownGeneration = 0;
     private String statusMessage = "● Bereit";
     private String countdownText = null;
+    private boolean backupCountdown = false;
 
     // ============ OCR ============
     private TextRecognizer textRecognizer;
@@ -992,10 +993,10 @@ public class OverlayService extends AccessibilityService {
         long wait = getHumanFallbackWaitTime();
         Log.w(TAG, "OCR ohne verwertbaren GB-Wert; Backup-Wartezeit: "
                 + (wait / 1000) + " Sekunden");
-        // statusMessage bleibt "Keine Zahl"; der Countdown wird separat darüber angezeigt.
+        // Backup-Countdown bei jedem fehlgeschlagenen Messversuch anzeigen.
         startCountdownThread(wait, () -> {
             if (isRunning) performSwipe();
-        });
+        }, true);
     }
 
     private Double parseVolume(String text) {
@@ -1092,7 +1093,12 @@ public class OverlayService extends AccessibilityService {
 
     // ============ COUNTDOWN ============
     private void startCountdownThread(long waitTimeMs, Runnable onFinish) {
+        startCountdownThread(waitTimeMs, onFinish, false);
+    }
+
+    private void startCountdownThread(long waitTimeMs, Runnable onFinish, boolean isBackup) {
         cancelCountdown();
+        backupCountdown = isBackup;
         final int myGeneration = ++countdownGeneration;
         countdownEndTime = System.currentTimeMillis() + waitTimeMs;
 
@@ -1105,6 +1111,7 @@ public class OverlayService extends AccessibilityService {
                 long remaining = countdownEndTime - System.currentTimeMillis();
                 if (remaining <= 0) {
                     countdownText = null;
+                    backupCountdown = false;
                     renderStatus();
                     countdownRunnable = null;
                     if (onFinish != null) onFinish.run();
@@ -1121,13 +1128,16 @@ public class OverlayService extends AccessibilityService {
         long totalSecs = Math.max(0, (remainingMs + 999) / 1000);
         long mins = totalSecs / 60;
         long secs = totalSecs % 60;
-        countdownText = String.format(Locale.US, "⏳ Wartezeit: %d:%02d", mins, secs);
+        countdownText = backupCountdown
+                ? String.format(Locale.US, "⚠ Backup: %d:%02d", mins, secs)
+                : String.format(Locale.US, "⏳ Wartezeit: %d:%02d", mins, secs);
         renderStatus();
     }
 
     private void cancelCountdown() {
         countdownGeneration++;
         countdownText = null;
+        backupCountdown = false;
         renderStatus();
         if (countdownRunnable != null) {
             handler.removeCallbacks(countdownRunnable);
