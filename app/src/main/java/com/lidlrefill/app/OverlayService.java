@@ -959,7 +959,6 @@ public class OverlayService extends AccessibilityService {
                     isProcessing = false;
 
                     if (volume != null) {
-                        consecutiveOcrMisses = 0;
                         lastDetectedVolume = volume;
                         updateConsumptionHistory(volume);
                         updateOcrResult(" " + String.format(Locale.US, "%.2f", volume) + " GB");
@@ -1322,7 +1321,6 @@ public class OverlayService extends AccessibilityService {
                 return;
             }
             isRunning = true;
-            consecutiveOcrMisses = 0;
             updateStatus("🔄 Auto gestartet");
             performScreenshotAndOcr();
         });
