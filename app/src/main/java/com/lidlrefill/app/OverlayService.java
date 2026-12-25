@@ -969,12 +969,11 @@ public class OverlayService extends AccessibilityService {
                         // Ohne erkannten GB-Wert bleibt die OCR-Anzeige neutral.
                         // Die Backup-Wartezeit wird ausschließlich im Status-Countdown angezeigt.
                         updateOcrResult(" --");
-                        updateStatus("⚠️ Keine Zahl erkannt – Backup aktiv");
                         Log.w(TAG, "Kein GB/MB-Wert erkannt. OCR-Text: " + resultText
                                 + ", isRunning=" + isRunning);
-                        // Bei fehlendem Messwert den Backup-Countdown immer sichtbar starten.
-                        // Der nächste Swipe wird nach Ablauf weiterhin nur im Automatikmodus ausgeführt.
+                        // Countdown zuerst starten; Statusmeldung danach setzen.
                         scheduleRetryAfterError();
+                        updateStatus("⚠️ Keine Zahl erkannt – Backup aktiv");
                     }
                     if (!finalScaledBitmap.isRecycled()) finalScaledBitmap.recycle();
                 })
@@ -1653,9 +1652,9 @@ public class OverlayService extends AccessibilityService {
 
     private void renderStatus() {
         if (tvStatus == null) return;
-        // Während einer Wartephase den Countdown allein anzeigen, damit er
-        // auch bei längeren Statusmeldungen nicht abgeschnitten wird.
-        tvStatus.setText(countdownText == null ? statusMessage : countdownText);
+        // Ein aktiver Countdown hat immer Vorrang vor Statusmeldungen.
+        String visibleStatus = countdownText != null ? countdownText : statusMessage;
+        tvStatus.setText(visibleStatus);
     }
 
     private void updateCycle() {
