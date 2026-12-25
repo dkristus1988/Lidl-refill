@@ -965,17 +965,10 @@ public class OverlayService extends AccessibilityService {
                         handleVolumeCheck(volume);
                     } else {
                         lastDetectedVolume = 0.0;
-                        String diagnosticText = resultText == null ? "" : resultText.trim();
-                        if (diagnosticText.length() > 100) {
-                            diagnosticText = diagnosticText.substring(0, 100) + "…";
-                        }
-                        if (diagnosticText.isEmpty()) {
-                            updateOcrResult(" Kein Text erkannt");
-                            updateStatus("⚠️ OCR erkennt keinen Text – Screenshot bleibt gespeichert");
-                        } else {
-                            updateOcrResult(" Text: " + diagnosticText);
-                            updateStatus("⚠️ Kein GB-Wert. Erkannter Text wird angezeigt.");
-                        }
+                        // Bei jedem OCR-Durchlauf ohne Zahl nur den kurzen Hinweis anzeigen.
+                        // Der erkannte Rohtext wird nicht in der OCR-Zeile ausgegeben.
+                        updateOcrResult(" Keine Zahl");
+                        updateStatus("⚠️ Keine Zahl");
                         Log.w(TAG, "Kein GB/MB-Wert erkannt. OCR-Text: " + resultText
                                 + ", isRunning=" + isRunning);
                         // Bei fehlendem Messwert den Backup-Countdown immer sichtbar starten.
@@ -999,7 +992,7 @@ public class OverlayService extends AccessibilityService {
         long wait = getHumanFallbackWaitTime();
         Log.w(TAG, "OCR ohne verwertbaren GB-Wert; Backup-Wartezeit: "
                 + (wait / 1000) + " Sekunden");
-        updateStatus("⚠️ Keine Zahl erkannt – Backup-Wartezeit");
+        // statusMessage bleibt "Keine Zahl"; der Countdown wird separat darüber angezeigt.
         startCountdownThread(wait, () -> {
             if (isRunning) performSwipe();
         });
