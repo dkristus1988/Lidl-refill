@@ -446,7 +446,11 @@ public class OverlayService extends AccessibilityService {
         cropInstruction.setPadding(dp(4), dp(2), dp(4), dp(6));
         cropControls.addView(cropInstruction);
 
-        Button doneButton = makeButton("✓ Fertig");
+        Button doneButton = new Button(this);
+        doneButton.setText("✅ Fertig");
+        doneButton.setAllCaps(false);
+        doneButton.setTextColor(Color.WHITE);
+        doneButton.setBackground(roundedBg(Color.parseColor("#FF2E7D32"), 8));
         LinearLayout.LayoutParams doneButtonParams = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         doneButtonParams.setMargins(dp(3), dp(3), dp(3), dp(3));
