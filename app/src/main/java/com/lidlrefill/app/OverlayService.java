@@ -1028,6 +1028,13 @@ public class OverlayService extends AccessibilityService {
         }
         double availableBuffer = lastDetectedVolume - REFILL_THRESHOLD;
         if (availableBuffer <= 0) return 0L;
+
+        // Below 1 GB, check more frequently instead of using the longer
+        // randomized half-time calculation.
+        if (lastDetectedVolume < 1.0) {
+            return getHumanFallbackWaitTime();
+        }
+
         double waitMinutes = availableBuffer / averageConsumptionRate;
         if (Double.isNaN(waitMinutes) || waitMinutes <= 0) return getHumanFallbackWaitTime();
         // Use roughly half of the calculated time, with a small random
