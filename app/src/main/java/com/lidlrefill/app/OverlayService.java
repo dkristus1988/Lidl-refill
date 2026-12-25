@@ -562,18 +562,30 @@ public class OverlayService extends AccessibilityService {
 
     // ============ SCREENSHOT & OCR (KORRIGIERT) ============
     private void performScreenshotAndOcr() {
+        Log.i(TAG, "OCR-Jetzt gedrückt; serviceConnected=" + isScreenshotReady
+                + ", processing=" + isProcessing + ", sdk=" + Build.VERSION.SDK_INT);
         if (isProcessing) {
-            Log.d(TAG, "Screenshot übersprungen: Verarbeitung läuft bereits");
+            updateStatus("⏳ Screenshot/OCR läuft bereits...");
+            Toast.makeText(this, "Screenshot/OCR läuft bereits", Toast.LENGTH_SHORT).show();
             return;
         }
         if (isCropMode) {
+            updateStatus("⚠️ Crop-Modus zuerst beenden");
             Toast.makeText(this, "⚠️ Crop-Modus aktiv! Beende zuerst", Toast.LENGTH_SHORT).show();
             return;
         }
+        if (!isScreenshotReady || getServiceInfo() == null) {
+            updateStatus("❌ Accessibility-Dienst nicht verbunden – Dienst aus/an schalten");
+            Toast.makeText(this, "Lidl Refill Accessibility-Dienst ist nicht verbunden", Toast.LENGTH_LONG).show();
+            Log.e(TAG, "Screenshot abgebrochen: Accessibility Service nicht verbunden");
+            return;
+        }
+
         isProcessing = true;
         screenshotTime = System.currentTimeMillis();
         lastScreenshotFile = null;
-        updateStatus("📸 Bildschirm wird aufgenommen...");
+        updateStatus("📸 OCR-Taste erkannt – Bildschirmaufnahme startet...");
+        Toast.makeText(this, "📸 Bildschirmaufnahme startet...", Toast.LENGTH_SHORT).show();
 
         final boolean wasVisible = floatingView != null && floatingView.getVisibility() == View.VISIBLE;
         if (floatingView != null) floatingView.setVisibility(View.INVISIBLE);
@@ -589,31 +601,46 @@ public class OverlayService extends AccessibilityService {
             boolean canScreenshot = (caps
                     & AccessibilityServiceInfo.CAPABILITY_CAN_TAKE_SCREENSHOT) != 0;
             if (!canScreenshot) {
-                Log.w(TAG, "CAPABILITY_CAN_TAKE_SCREENSHOT fehlt; versuche System-Fallback. capabilities=" + caps);
-                fallbackTakeScreenshotWithFile(wasVisible);
+                restoreOverlayAfterCapture(wasVisible);
+                isProcessing = false;
+                updateStatus("❌ Screenshot-Funktion nicht freigegeben (Capability fehlt)");
+                Log.e(TAG, "CAPABILITY_CAN_TAKE_SCREENSHOT fehlt; capabilities=" + caps
+                        + ". Prüfe Android-Bedienungshilfe und App-Neuinstallation.");
+                Toast.makeText(this, "Screenshot-Funktion fehlt. Lidl Refill in Bedienungshilfen aus- und einschalten.", Toast.LENGTH_LONG).show();
                 return;
             }
 
+            final Runnable captureTimeout = () -> {
+                if (isProcessing) {
+                    restoreOverlayAfterCapture(wasVisible);
+                    isProcessing = false;
+                    updateStatus("❌ Android-Screenshot antwortet nicht (Zeitüberschreitung)");
+                    Log.e(TAG, "takeScreenshot callback timeout after 15 seconds");
+                    Toast.makeText(this, "Android-Screenshot hat nicht geantwortet. Bitte Bedienungshilfe neu starten.", Toast.LENGTH_LONG).show();
+                }
+            };
+            handler.postDelayed(captureTimeout, 15000);
+
             try {
+                Log.i(TAG, "Calling AccessibilityService.takeScreenshot, display=" + Display.DEFAULT_DISPLAY
+                        + ", capabilities=" + caps);
                 takeScreenshot(Display.DEFAULT_DISPLAY, getMainExecutor(), new TakeScreenshotCallback() {
                     @Override
                     public void onSuccess(ScreenshotResult result) {
+                        handler.removeCallbacks(captureTimeout);
                         Bitmap softwareBitmap = null;
                         HardwareBuffer buffer = result.getHardwareBuffer();
                         try {
+                            if (buffer == null) throw new IllegalStateException("HardwareBuffer ist null");
                             Bitmap hardwareBitmap = Bitmap.wrapHardwareBuffer(buffer, result.getColorSpace());
-                            if (hardwareBitmap == null) {
-                                throw new IllegalStateException("HardwareBitmap ist null");
-                            }
+                            if (hardwareBitmap == null) throw new IllegalStateException("HardwareBitmap ist null");
                             softwareBitmap = hardwareBitmap.copy(Bitmap.Config.ARGB_8888, false);
                             hardwareBitmap.recycle();
-                            if (softwareBitmap == null) {
-                                throw new IllegalStateException("Screenshot konnte nicht kopiert werden");
-                            }
-                            Log.i(TAG, "Screenshot aufgenommen: "
-                                    + softwareBitmap.getWidth() + "x" + softwareBitmap.getHeight());
+                            if (softwareBitmap == null) throw new IllegalStateException("Screenshot-Kopie ist null");
+                            Log.i(TAG, "Screenshot erfolgreich: " + softwareBitmap.getWidth()
+                                    + "x" + softwareBitmap.getHeight());
                         } catch (Exception e) {
-                            Log.e(TAG, "Screenshot konnte nicht verarbeitet werden", e);
+                            Log.e(TAG, "Screenshot-Bitmap-Verarbeitung fehlgeschlagen", e);
                         } finally {
                             if (buffer != null) buffer.close();
                             restoreOverlayAfterCapture(wasVisible);
@@ -621,22 +648,32 @@ public class OverlayService extends AccessibilityService {
 
                         if (softwareBitmap == null) {
                             isProcessing = false;
-                            updateStatus("❌ Screenshot-Bild konnte nicht erstellt werden");
-                            scheduleRetryAfterError();
+                            updateStatus("❌ Screenshot-Bild konnte nicht verarbeitet werden");
+                            Toast.makeText(OverlayService.this, "Screenshot-Bild konnte nicht verarbeitet werden", Toast.LENGTH_LONG).show();
                             return;
                         }
+                        updateStatus("✅ Screenshot aufgenommen – OCR läuft...");
                         handleScreenshotBitmap(softwareBitmap);
                     }
 
                     @Override
                     public void onFailure(int errorCode) {
-                        Log.e(TAG, "takeScreenshot fehlgeschlagen. Android errorCode=" + errorCode + " → Fallback");
-                        fallbackTakeScreenshotWithFile(wasVisible);
+                        handler.removeCallbacks(captureTimeout);
+                        Log.e(TAG, "takeScreenshot fehlgeschlagen, errorCode=" + errorCode);
+                        restoreOverlayAfterCapture(wasVisible);
+                        isProcessing = false;
+                        updateStatus("❌ Screenshot fehlgeschlagen (Android-Code " + errorCode + ")");
+                        Toast.makeText(OverlayService.this, "Screenshot fehlgeschlagen (Code "
+                                + errorCode + "). Bedienungshilfe neu starten.", Toast.LENGTH_LONG).show();
                     }
                 });
             } catch (Exception e) {
-                Log.e(TAG, "takeScreenshot Aufruf fehlgeschlagen → Fallback", e);
-                fallbackTakeScreenshotWithFile(wasVisible);
+                handler.removeCallbacks(captureTimeout);
+                restoreOverlayAfterCapture(wasVisible);
+                isProcessing = false;
+                Log.e(TAG, "takeScreenshot Aufruf warf Exception", e);
+                updateStatus("❌ Screenshot-Aufruf: " + e.getClass().getSimpleName());
+                Toast.makeText(this, "Screenshot-Fehler: " + e.getClass().getSimpleName(), Toast.LENGTH_LONG).show();
             }
         }, HIDE_BEFORE_SCREENSHOT_DELAY);
     }
@@ -1176,7 +1213,10 @@ public class OverlayService extends AccessibilityService {
             handler.removeCallbacksAndMessages(null);
             updateStatus("⏹ Auto gestoppt");
         });
-        btnOcrNow.setOnClickListener(v -> performScreenshotAndOcr());
+        btnOcrNow.setOnClickListener(v -> {
+            Log.i(TAG, "OCR-Jetzt Button onClick ausgelöst");
+            performScreenshotAndOcr();
+        });
         btnSwipePlace.setOnClickListener(v -> showPlacementUi(PlacementMode.SWIPE));
         btnRefillPlace.setOnClickListener(v -> showPlacementUi(PlacementMode.REFILL));
         btnSwipeTest.setOnClickListener(v -> performSwipe());
