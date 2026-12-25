@@ -138,7 +138,6 @@ public class OverlayService extends AccessibilityService {
     private String statusMessage = "● Bereit";
     private String countdownText = null;
     private boolean backupCountdown = false;
-    private int consecutiveOcrMisses = 0;
 
     // ============ OCR ============
     private TextRecognizer textRecognizer;
@@ -973,20 +972,11 @@ public class OverlayService extends AccessibilityService {
                         updateOcrResult(" --");
                         Log.w(TAG, "Kein GB/MB-Wert erkannt. OCR-Text: " + resultText
                                 + ", isRunning=" + isRunning);
-                        consecutiveOcrMisses++;
-                        Log.w(TAG, "OCR ohne Zahl, aufeinanderfolgender Fehlversuch: "
-                                + consecutiveOcrMisses);
-                        if (consecutiveOcrMisses >= 2) {
-                            // Wie beim Bot-Aus-Button anhalten und laufende Timer abbrechen.
-                            isRunning = false;
-                            cancelCountdown();
-                            handler.removeCallbacksAndMessages(null);
-                            updateStatus("⏹ Bot gestoppt");
-                        } else {
-                            // Beim ersten Fehlschlag einmalig die Backup-Wartezeit starten.
-                            scheduleRetryAfterError();
-                            updateStatus("⚠️ Keine Zahl erkannt – Backup aktiv");
-                        }
+                        // Bei jedem OCR-Fehlschlag erneut den Backup-Countdown starten.
+                        // Der Bot bleibt aktiv und versucht es nach Ablauf erneut.
+                        Log.w(TAG, "Keine Zahl erkannt; erneuter Backup-Versuch wird geplant.");
+                        scheduleRetryAfterError();
+                        updateStatus("⚠️ Keine Zahl erkannt – Backup aktiv");
                     }
                     if (!finalScaledBitmap.isRecycled()) finalScaledBitmap.recycle();
                 })
