@@ -746,6 +746,7 @@ public class OverlayService extends AccessibilityService {
         Bitmap cropped = createPartialScreenshot(fullBitmap);
         fullBitmap.recycle();
         if (cropped == null) {
+            deleteScreenshotAfterSuccessfulOcr();
             isProcessing = false;
             updateStatus("❌ OCR-Ausschnitt ungültig – Crop-Bereich prüfen");
             scheduleRetryAfterError();
@@ -926,13 +927,11 @@ public class OverlayService extends AccessibilityService {
                     lastOcrText = resultText;
                     Log.d(TAG, "OCR Rohtext:\n" + resultText);
 
-                    // Screenshot absichtlich behalten, damit der erkannte Bildinhalt
-                    // bei Problemen auf HONOR/Xiaomi kontrolliert werden kann.
                     Double volume = parseVolume(resultText);
+                    // OCR ist abgeschlossen: die temporäre Aufnahme wird unabhängig
+                    // davon entfernt, ob ein GB-Wert erkannt wurde.
+                    deleteScreenshotAfterSuccessfulOcr();
                     isProcessing = false;
-
-                    // Den letzten Screenshot absichtlich behalten:
-                    // er wird für Diagnose und manuelle Kontrolle benötigt.
 
                     if (volume != null) {
                         lastDetectedVolume = volume;
@@ -959,6 +958,7 @@ public class OverlayService extends AccessibilityService {
                     if (!finalScaledBitmap.isRecycled()) finalScaledBitmap.recycle();
                 })
                 .addOnFailureListener(e -> {
+                    deleteScreenshotAfterSuccessfulOcr();
                     isProcessing = false;
                     updateStatus("❌ OCR Fehler – warte 3-5 Min");
                     if (!finalScaledBitmap.isRecycled()) finalScaledBitmap.recycle();
