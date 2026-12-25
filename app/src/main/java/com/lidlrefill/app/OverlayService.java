@@ -991,8 +991,12 @@ public class OverlayService extends AccessibilityService {
     }
 
     private void scheduleRetryAfterError() {
-        long wait = getOcrErrorWaitTime();
-        updateStatus("⏳ Fehler – nächster Versuch");
+        // Wenn Crop/OCR keinen verwertbaren GB-Wert liefert, greift immer
+        // derselbe menschliche Backup-Zeitraum wie bei fehlender Verbrauchsrate.
+        long wait = getHumanFallbackWaitTime();
+        Log.w(TAG, "OCR ohne verwertbaren GB-Wert; Backup-Wartezeit: "
+                + (wait / 1000) + " Sekunden");
+        updateStatus("⚠️ Keine Zahl erkannt – Backup-Wartezeit");
         startCountdownThread(wait, () -> {
             if (isRunning) performSwipe();
         });
@@ -1069,13 +1073,10 @@ public class OverlayService extends AccessibilityService {
     }
 
     private long getHumanFallbackWaitTime() {
+        // Obergrenze inklusiv: möglich sind 3:00 bis einschließlich 5:00 Minuten.
         return WAIT_AFTER_REFILL_LONG_MIN
-                + (long) (random.nextDouble() * (WAIT_AFTER_REFILL_LONG_MAX - WAIT_AFTER_REFILL_LONG_MIN));
-    }
-
-    private long getOcrErrorWaitTime() {
-        return WAIT_OCR_ERROR_MIN
-                + (long) (random.nextDouble() * (WAIT_OCR_ERROR_MAX - WAIT_OCR_ERROR_MIN));
+                + (long) (random.nextDouble()
+                * (WAIT_AFTER_REFILL_LONG_MAX - WAIT_AFTER_REFILL_LONG_MIN + 1));
     }
 
     private void handleVolumeCheck(double currentVolume) {
