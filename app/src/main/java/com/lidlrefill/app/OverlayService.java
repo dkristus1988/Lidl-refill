@@ -62,7 +62,7 @@ public class OverlayService extends AccessibilityService {
     private WindowManager windowManager;
     private FrameLayout floatingView;
     private LinearLayout panel;
-    private TextView tvStatus, tvCountdown, tvCycle, tvOcrResult, tvRate;
+    private TextView tvStatus, tvCycle, tvOcrResult, tvRate;
     private Button btnSwipePlace, btnRefillPlace;
     private Button btnSwipeTest, btnRefillTest, btnStopAuto, btnStartAuto;
     private Button btnClose, btnCrop;
@@ -135,6 +135,8 @@ public class OverlayService extends AccessibilityService {
     private Runnable countdownRunnable = null;
     private long countdownEndTime = 0;
     private int countdownGeneration = 0;
+    private String statusMessage = "● Bereit";
+    private String countdownText = null;
 
     // ============ OCR ============
     private TextRecognizer textRecognizer;
@@ -160,7 +162,6 @@ public class OverlayService extends AccessibilityService {
         initializeResources();
         createOverlay();
         updateStatus("● Bereit");
-        updateCountdown("⏱ Warte: --:--");
     }
 
     private void initializeResources() {
@@ -540,7 +541,7 @@ public class OverlayService extends AccessibilityService {
 
         dispatchGesture(gesture, new GestureResultCallback() {
             @Override public void onCompleted(GestureDescription g) {
-                updateStatus("🔄 Swipe ok – warte 10s");
+                updateStatus("🔄 Swipe ok");
                 startCountdownThread(WAIT_AFTER_SWIPE, OverlayService.this::performScreenshotAndOcr);
             }
             @Override public void onCancelled(GestureDescription g) {
@@ -574,7 +575,7 @@ public class OverlayService extends AccessibilityService {
 
         dispatchGesture(gesture, new GestureResultCallback() {
             @Override public void onCompleted(GestureDescription g) {
-                updateStatus("♻️ Refill geklickt – warte 5s");
+                updateStatus("♻️ Refill geklickt");
                 startCountdownThread(WAIT_AFTER_REFILL_CLICK, OverlayService.this::performSwipe);
             }
             @Override public void onCancelled(GestureDescription g) {
@@ -983,7 +984,7 @@ public class OverlayService extends AccessibilityService {
                 .addOnFailureListener(e -> {
                     deleteScreenshotAfterOcr();
                     isProcessing = false;
-                    updateStatus("❌ OCR Fehler – warte 3-5 Min");
+                    updateStatus("❌ OCR Fehler");
                     if (!finalScaledBitmap.isRecycled()) finalScaledBitmap.recycle();
                     if (isRunning) scheduleRetryAfterError();
                 });
@@ -991,7 +992,7 @@ public class OverlayService extends AccessibilityService {
 
     private void scheduleRetryAfterError() {
         long wait = getOcrErrorWaitTime();
-        updateStatus("⏳ Fehler – warte " + Math.max(1, wait / 60000) + " Min");
+        updateStatus("⏳ Fehler – nächster Versuch");
         startCountdownThread(wait, () -> {
             if (isRunning) performSwipe();
         });
@@ -1085,7 +1086,7 @@ public class OverlayService extends AccessibilityService {
             performRefillClick();
         } else {
             long wait = calculateDynamicWaitTime();
-            updateStatus("⏳ Warte " + Math.max(1, wait / 60000) + " Min");
+            updateStatus("⏳ Nächster Check");
             startCountdownThread(wait, () -> {
                 if (isRunning) performSwipe();
             });
@@ -1106,7 +1107,8 @@ public class OverlayService extends AccessibilityService {
                 if (myGeneration != countdownGeneration) return;
                 long remaining = countdownEndTime - System.currentTimeMillis();
                 if (remaining <= 0) {
-                    updateCountdown("⏱ Warte: 0:00");
+                    countdownText = null;
+                    renderStatus();
                     countdownRunnable = null;
                     if (onFinish != null) onFinish.run();
                 } else {
@@ -1122,11 +1124,14 @@ public class OverlayService extends AccessibilityService {
         long totalSecs = Math.max(0, (remainingMs + 999) / 1000);
         long mins = totalSecs / 60;
         long secs = totalSecs % 60;
-        updateCountdown(String.format(Locale.US, "⏱ Warte: %d:%02d", mins, secs));
+        countdownText = String.format(Locale.US, "⏱ Nächster Check in %d:%02d", mins, secs);
+        renderStatus();
     }
 
     private void cancelCountdown() {
         countdownGeneration++;
+        countdownText = null;
+        renderStatus();
         if (countdownRunnable != null) {
             handler.removeCallbacks(countdownRunnable);
             countdownRunnable = null;
@@ -1216,7 +1221,6 @@ public class OverlayService extends AccessibilityService {
         tvStatus.setMinHeight(dp(48));
         tvStatus.setPadding(dp(6), dp(6), dp(6), dp(6));
         tvStatus.setBackground(roundedBg(Color.parseColor("#EE202020"), 8));
-        tvCountdown = makeTextView("⏱ Warte: --:--");
         tvCycle = makeTextView("Zyklus: 0");
         tvOcrResult = makeTextView("OCR: --");
         tvRate = makeTextView("Rate: 0.04 GB/Min");
@@ -1226,7 +1230,7 @@ public class OverlayService extends AccessibilityService {
         // Kompakte Messwertanzeige: links Wartezeit/OCR, rechts Zyklus/Rate.
         // Kleine Schrift und minimale Innenabstände verhindern Umbrüche
         // auf dem schmalen Overlay.
-        TextView[] metricViews = {tvCountdown, tvCycle, tvOcrResult, tvRate};
+        TextView[] metricViews = {tvCycle, tvOcrResult, tvRate};
         for (TextView metric : metricViews) {
             metric.setTextSize(10);
             metric.setMaxLines(1);
@@ -1235,11 +1239,7 @@ public class OverlayService extends AccessibilityService {
             metric.setPadding(0, dp(3), 0, dp(3));
         }
 
-        LinearLayout metricsRow1 = new LinearLayout(this);
-        metricsRow1.setOrientation(LinearLayout.HORIZONTAL);
-        metricsRow1.addView(tvCountdown, weightParams());
-        metricsRow1.addView(tvCycle, weightParams());
-        panel.addView(metricsRow1);
+        panel.addView(tvCycle);
 
         LinearLayout metricsRow2 = new LinearLayout(this);
         metricsRow2.setOrientation(LinearLayout.HORIZONTAL);
@@ -1627,11 +1627,13 @@ public class OverlayService extends AccessibilityService {
 
     // ============ UI-UPDATES ============
     private void updateStatus(String text) {
-        if (tvStatus != null) tvStatus.setText(text);
+        statusMessage = text;
+        renderStatus();
     }
 
-    private void updateCountdown(String text) {
-        if (tvCountdown != null) tvCountdown.setText(text);
+    private void renderStatus() {
+        if (tvStatus == null) return;
+        tvStatus.setText(countdownText == null ? statusMessage : statusMessage + "\n" + countdownText);
     }
 
     private void updateCycle() {
