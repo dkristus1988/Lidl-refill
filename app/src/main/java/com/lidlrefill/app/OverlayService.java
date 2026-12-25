@@ -845,6 +845,8 @@ public class OverlayService extends AccessibilityService {
     private Bitmap createPartialScreenshot(Bitmap fullScreenshot) {
         try {
             if (!cropSet) {
+                Log.w(TAG, "Kein OCR-Crop gesetzt; verwende vollständigen Screenshot "
+                        + fullScreenshot.getWidth() + "x" + fullScreenshot.getHeight());
                 return fullScreenshot.copy(Bitmap.Config.ARGB_8888, false);
             }
             // Gespeicherte Crop-Koordinaten stammen von der Displaygröße.
@@ -858,6 +860,10 @@ public class OverlayService extends AccessibilityService {
             int right = Math.min(fullScreenshot.getWidth(), Math.max(Math.round(cropRight * scaleX), left + 50));
             int bottom = Math.min(fullScreenshot.getHeight(), Math.max(Math.round(cropBottom * scaleY), top + 50));
             if (right - left < 50 || bottom - top < 50) return null;
+            Log.i(TAG, "OCR-Crop: " + left + "," + top + " bis " + right + "," + bottom
+                    + " => " + (right - left) + "x" + (bottom - top)
+                    + " (Screenshot " + fullScreenshot.getWidth() + "x" + fullScreenshot.getHeight()
+                    + ", Display " + screenWidth + "x" + screenHeight + ")");
             return Bitmap.createBitmap(fullScreenshot, left, top, right - left, bottom - top);
         } catch (Exception e) {
             Log.e(TAG, "Crop Fehler", e);
@@ -895,17 +901,23 @@ public class OverlayService extends AccessibilityService {
         final Bitmap finalScaledBitmap;
         int w = screenshot.getWidth();
         int h = screenshot.getHeight();
-        if (w > 1600) {
-            float ratio = 1600f / w;
-            finalScaledBitmap = Bitmap.createScaledBitmap(screenshot, 1600, (int)(h * ratio), true);
+        // Kleine OCR-Ausschnitte hochskalieren, große Bilder aber nicht unnötig
+        // verkleinern. So bleiben Ziffern und Einheiten möglichst detailreich.
+        if (w > 2400) {
+            float ratio = 2400f / w;
+            finalScaledBitmap = Bitmap.createScaledBitmap(screenshot, 2400,
+                    Math.max(1, (int) (h * ratio)), true);
             if (finalScaledBitmap != screenshot) screenshot.recycle();
-        } else if (w < 800) {
-            float ratio = 1200f / w;
-            finalScaledBitmap = Bitmap.createScaledBitmap(screenshot, 1200, (int)(h * ratio), true);
+        } else if (w < 1600) {
+            float ratio = 1600f / w;
+            finalScaledBitmap = Bitmap.createScaledBitmap(screenshot, 1600,
+                    Math.max(1, (int) (h * ratio)), true);
             if (finalScaledBitmap != screenshot) screenshot.recycle();
         } else {
             finalScaledBitmap = screenshot;
         }
+        Log.i(TAG, "OCR-Bildgröße: " + w + "x" + h + " -> "
+                + finalScaledBitmap.getWidth() + "x" + finalScaledBitmap.getHeight());
 
         InputImage image = InputImage.fromBitmap(finalScaledBitmap, 0);
         textRecognizer.process(image)
