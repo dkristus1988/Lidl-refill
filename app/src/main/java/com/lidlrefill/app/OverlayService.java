@@ -1643,12 +1643,9 @@ public class OverlayService extends AccessibilityService {
 
     private void renderStatus() {
         if (tvStatus == null) return;
-        // Statusmeldung beibehalten und den Countdown als eigene Zeile darunter anzeigen.
-        // So bleibt die Wartezeit sichtbar, ohne einen zweiten Countdown-Text zu erzeugen.
-        String displayText = countdownText == null
-                ? statusMessage
-                : statusMessage + "\n" + countdownText;
-        tvStatus.setText(displayText);
+        // Während einer Wartephase den Countdown allein anzeigen, damit er
+        // auch bei längeren Statusmeldungen nicht abgeschnitten wird.
+        tvStatus.setText(countdownText == null ? statusMessage : countdownText);
     }
 
     private void updateCycle() {
