@@ -35,7 +35,14 @@ jobs:
             exit 1
           fi
           echo "Verwende sdkmanager: $SDKMANAGER"
+          set +o pipefail
           yes | "$SDKMANAGER" --licenses >/dev/null
+          SDKMANAGER_STATUS=${PIPESTATUS[1]}
+          set -o pipefail
+          if [[ "$SDKMANAGER_STATUS" -ne 0 ]]; then
+            echo "::error::sdkmanager --licenses ist mit Exit-Code $SDKMANAGER_STATUS fehlgeschlagen."
+            exit "$SDKMANAGER_STATUS"
+          fi
           "$SDKMANAGER" --install "platform-tools" "platforms;android-34" "build-tools;34.0.0"
 
       - name: Release-Keystore und key.properties einrichten
