@@ -282,40 +282,49 @@ public class OverlayService extends AccessibilityService {
     }
 
     private void startCropMode() {
-        if (isCropMode) {
-            closeCropMode();
-            return;
-        }
+        if (isCropMode) return;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(this)) {
             Toast.makeText(this, "❌ Overlay-Berechtigung fehlt!", Toast.LENGTH_LONG).show();
             return;
         }
         isCropMode = true;
+        isDrawingCrop = false;
         cropFrameVisible = false;
-        updateStatus("✂️ Ziehe Bereich für OCR (3s Auto-Close)");
+        if (panel != null) panel.setVisibility(View.GONE);
+        Toast.makeText(this, "✂️ Ziehe das OCR-Rechteck auf und tippe danach auf Fertig.", Toast.LENGTH_LONG).show();
         createCropOverlay();
+    }
+
+    private void finishCropSelection() {
+        if (!isCropMode || isDrawingCrop) return;
+        int left = (int)Math.min(cropStartX, cropEndX);
+        int top = (int)Math.min(cropStartY, cropEndY);
+        int right = (int)Math.max(cropStartX, cropEndX);
+        int bottom = (int)Math.max(cropStartY, cropEndY);
+        if (right - left <= 50 || bottom - top <= 50) {
+            Toast.makeText(this, "⚠️ Bitte zuerst ein gültiges Rechteck aufziehen.", Toast.LENGTH_LONG).show();
+            return;
+        }
+        cropLeft = left;
+        cropTop = top;
+        cropRight = right;
+        cropBottom = bottom;
+        saveCropCoordinates();
+        closeCropMode();
     }
 
     private void closeCropMode() {
         isCropMode = false;
+        isDrawingCrop = false;
         removeCropFrame();
         if (cropOverlayView != null) {
             try { windowManager.removeView(cropOverlayView); } catch (Exception ignored) {}
             cropOverlayView = null;
         }
-        cropAutoCloseHandler.removeCallbacks(cropAutoCloseRunnable);
+        cropAutoCloseHandler.removeCallbacksAndMessages(null);
         cropAutoCloseRunnable = null;
+        if (panel != null) panel.setVisibility(View.VISIBLE);
         updateStatus("● Crop-Modus beendet");
-    }
-
-    private void scheduleAutoClose() {
-        cropAutoCloseHandler.removeCallbacks(cropAutoCloseRunnable);
-        cropAutoCloseRunnable = () -> {
-            if (isCropMode && !isDrawingCrop) {
-                closeCropMode();
-            }
-        };
-        cropAutoCloseHandler.postDelayed(cropAutoCloseRunnable, 3000);
     }
 
     private void showCropFrame(float left, float top, float right, float bottom) {
@@ -349,6 +358,7 @@ public class OverlayService extends AccessibilityService {
                 width, height,
                 overlayType(),
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                        | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
                         | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
                         | WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED,
                 PixelFormat.TRANSLUCENT
@@ -383,11 +393,11 @@ public class OverlayService extends AccessibilityService {
         FrameLayout container = new FrameLayout(this);
         container.setBackgroundColor(Color.TRANSPARENT);
 
-        cropOverlayView = new View(this);
-        cropOverlayView.setOnTouchListener((v, event) -> {
+        View touchLayer = new View(this);
+        touchLayer.setBackgroundColor(Color.TRANSPARENT);
+        touchLayer.setOnTouchListener((v, event) -> {
             float rawX = Math.max(0, Math.min(screenWidth, event.getRawX()));
             float rawY = Math.max(0, Math.min(screenHeight, event.getRawY()));
-
             switch (event.getAction()) {
                 case MotionEvent.ACTION_DOWN:
                     cropStartX = rawX;
@@ -395,50 +405,43 @@ public class OverlayService extends AccessibilityService {
                     cropEndX = rawX;
                     cropEndY = rawY;
                     isDrawingCrop = true;
+                    removeCropFrame();
                     showCropFrame(cropStartX, cropStartY, cropEndX, cropEndY);
-                    cropAutoCloseHandler.removeCallbacks(cropAutoCloseRunnable);
                     return true;
                 case MotionEvent.ACTION_MOVE:
                     cropEndX = rawX;
                     cropEndY = rawY;
                     if (isDrawingCrop) {
-                        showCropFrame(
-                                Math.min(cropStartX, cropEndX),
+                        showCropFrame(Math.min(cropStartX, cropEndX),
                                 Math.min(cropStartY, cropEndY),
                                 Math.max(cropStartX, cropEndX),
-                                Math.max(cropStartY, cropEndY)
-                        );
+                                Math.max(cropStartY, cropEndY));
                     }
                     return true;
                 case MotionEvent.ACTION_UP:
                     cropEndX = rawX;
                     cropEndY = rawY;
                     isDrawingCrop = false;
-                    int left = (int)Math.min(cropStartX, cropEndX);
-                    int top = (int)Math.min(cropStartY, cropEndY);
-                    int right = (int)Math.max(cropStartX, cropEndX);
-                    int bottom = (int)Math.max(cropStartY, cropEndY);
-
-                    if (right - left > 50 && bottom - top > 50) {
-                        cropLeft = left;
-                        cropTop = top;
-                        cropRight = right;
-                        cropBottom = bottom;
-                        saveCropCoordinates();
-                    } else {
-                        Toast.makeText(OverlayService.this, "⚠️ Bereich zu klein!", Toast.LENGTH_SHORT).show();
-                    }
-                    handler.postDelayed(this::removeCropFrame, 500);
-                    scheduleAutoClose();
+                    showCropFrame(Math.min(cropStartX, cropEndX),
+                            Math.min(cropStartY, cropEndY),
+                            Math.max(cropStartX, cropEndX),
+                            Math.max(cropStartY, cropEndY));
                     return true;
             }
             return false;
         });
+        container.addView(touchLayer, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-        container.addView(cropOverlayView, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT
-        ));
+        Button doneButton = makeButton("✓ Fertig");
+        doneButton.setTextSize(15);
+        doneButton.setBackground(roundedBg(Color.parseColor("#FF2E7D32"), 10));
+        FrameLayout.LayoutParams doneParams = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+        doneParams.topMargin = dp(24);
+        container.addView(doneButton, doneParams);
+        doneButton.setOnClickListener(v -> finishCropSelection());
 
         WindowManager.LayoutParams params = new WindowManager.LayoutParams(
                 WindowManager.LayoutParams.MATCH_PARENT,
@@ -448,16 +451,16 @@ public class OverlayService extends AccessibilityService {
                         | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
                         | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
                         | WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED,
-                PixelFormat.TRANSLUCENT
-        );
+                PixelFormat.TRANSLUCENT);
         params.gravity = Gravity.TOP | Gravity.START;
-
         try {
             windowManager.addView(container, params);
             cropOverlayView = container;
         } catch (Exception e) {
             isCropMode = false;
             cropOverlayView = null;
+            if (panel != null) panel.setVisibility(View.VISIBLE);
+            Log.e(TAG, "Crop-Overlay konnte nicht geöffnet werden", e);
         }
     }
 
@@ -1224,8 +1227,10 @@ public class OverlayService extends AccessibilityService {
         metricsRow2.addView(tvRate, weightParams());
         panel.addView(metricsRow2);
 
-        btnStartAuto = makeButton("▶ Auto-Start");
-        btnStopAuto = makeButton("⏹ Auto-Stop");
+        btnStartAuto = makeButton("Bot-Ein");
+        btnStartAuto.setBackground(roundedBg(Color.parseColor("#FF2E9D50"), 12));
+        btnStopAuto = makeButton("Bot-Aus");
+        btnStopAuto.setBackground(roundedBg(Color.parseColor("#FFD32F2F"), 12));
         btnOcrNow = makeButton("📸 OCR jetzt");
         btnSwipePlace = makeButton("S");
         btnRefillPlace = makeButton("R");
@@ -1233,6 +1238,7 @@ public class OverlayService extends AccessibilityService {
         btnRefillTest = makeButton("R-Test");
         btnCrop = makeButton("✂️ Crop");
         btnClose = makeButton("✖ Schließen");
+        btnClose.setBackground(roundedBg(Color.parseColor("#FFD32F2F"), 12));
 
         LinearLayout row1 = new LinearLayout(this);
         row1.setOrientation(LinearLayout.HORIZONTAL);
@@ -1258,7 +1264,10 @@ public class OverlayService extends AccessibilityService {
         row4.addView(btnRefillTest, weightParams());
         panel.addView(row4);
 
-        panel.addView(btnClose);
+        LinearLayout.LayoutParams closeParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        closeParams.setMargins(dp(3), dp(3), dp(3), dp(3));
+        panel.addView(btnClose, closeParams);
 
         floatingView.addView(panel, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
