@@ -433,14 +433,30 @@ public class OverlayService extends AccessibilityService {
         container.addView(touchLayer, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
+        LinearLayout cropControls = new LinearLayout(this);
+        cropControls.setOrientation(LinearLayout.VERTICAL);
+        cropControls.setPadding(dp(10), dp(8), dp(10), dp(8));
+        cropControls.setBackground(roundedBg(Color.parseColor("#E61E1E1E"), 12));
+
+        TextView cropInstruction = new TextView(this);
+        cropInstruction.setText("1. Gewünschten OCR-Bereich mit dem Finger als Rechteck aufziehen.\\n2. Danach auf „Fertig“ tippen, um den Bereich zu speichern.");
+        cropInstruction.setTextColor(Color.WHITE);
+        cropInstruction.setTextSize(12);
+        cropInstruction.setGravity(Gravity.CENTER);
+        cropInstruction.setPadding(dp(4), dp(2), dp(4), dp(6));
+        cropControls.addView(cropInstruction);
+
         Button doneButton = makeButton("✓ Fertig");
-        doneButton.setTextSize(15);
-        doneButton.setBackground(roundedBg(Color.parseColor("#FF2E7D32"), 10));
-        FrameLayout.LayoutParams doneParams = new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+        LinearLayout.LayoutParams doneButtonParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        doneButtonParams.setMargins(dp(3), dp(3), dp(3), dp(3));
+        cropControls.addView(doneButton, doneButtonParams);
+        FrameLayout.LayoutParams controlsParams = new FrameLayout.LayoutParams(
+                Math.min(screenWidth - dp(32), dp(300)),
+                ViewGroup.LayoutParams.WRAP_CONTENT,
                 Gravity.TOP | Gravity.CENTER_HORIZONTAL);
-        doneParams.topMargin = dp(24);
-        container.addView(doneButton, doneParams);
+        controlsParams.topMargin = dp(24);
+        container.addView(cropControls, controlsParams);
         doneButton.setOnClickListener(v -> finishCropSelection());
 
         WindowManager.LayoutParams params = new WindowManager.LayoutParams(
