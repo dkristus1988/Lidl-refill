@@ -1120,8 +1120,6 @@ public class OverlayService extends AccessibilityService {
     private void handleVolumeCheck(double currentVolume) {
         if (currentVolume <= currentRefillThreshold) {
             updateStatus("♻️ Refill wird geklickt...");
-            cycleCount++;
-            updateCycle();
             performRefillClick();
         } else {
             long wait = calculateDynamicWaitTime();
