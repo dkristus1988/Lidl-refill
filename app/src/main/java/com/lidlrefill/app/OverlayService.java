@@ -246,6 +246,10 @@ public class OverlayService extends AccessibilityService {
             try { windowManager.removeView(floatingView); } catch (Exception ignored) {}
             floatingView = null;
         }
+        if (textRecognizer != null) {
+            try { textRecognizer.close(); } catch (Exception ignored) {}
+            textRecognizer = null;
+        }
         super.onDestroy();
     }
 
@@ -1643,6 +1647,10 @@ public class OverlayService extends AccessibilityService {
             try { windowManager.removeView(floatingView); } catch (Exception ignored) {}
             floatingView = null;
         }
+        // AccessibilityService wird vom Android-System verwaltet. disableSelf()
+        // deaktiviert ihn dauerhaft, damit Android ihn nicht erneut bindet
+        // und das Overlay nicht im Hintergrund wieder erscheint.
+        disableSelf();
         stopSelf();
     }
 
