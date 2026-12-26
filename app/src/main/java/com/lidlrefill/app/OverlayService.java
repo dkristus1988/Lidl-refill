@@ -1072,23 +1072,25 @@ public class OverlayService extends AccessibilityService {
     }
 
     private long calculateDynamicWaitTime() {
-        if (averageConsumptionRate <= 0 || Double.isNaN(averageConsumptionRate)) {
+        if (averageConsumptionRate <= 0 || !Double.isFinite(averageConsumptionRate)) {
             return getHumanFallbackWaitTime();
         }
+
         double availableBuffer = lastDetectedVolume - REFILL_THRESHOLD;
         if (availableBuffer <= 0) return 0L;
 
-        // Below 1 GB, check more frequently instead of using the longer
-        // randomized half-time calculation.
-        if (lastDetectedVolume < 1.0) {
+        // Für jeden gültigen Messwert denselben zufälligen Anteil
+        // der geschätzten Zeit bis zum Refill-Schwellenwert verwenden.
+        // Auch unter 1 GB gibt es keine abweichende Wartezeitregel.
+        double waitMinutes = availableBuffer / averageConsumptionRate;
+        if (!Double.isFinite(waitMinutes) || waitMinutes <= 0) {
             return getHumanFallbackWaitTime();
         }
 
-        double waitMinutes = availableBuffer / averageConsumptionRate;
-        if (Double.isNaN(waitMinutes) || waitMinutes <= 0) return getHumanFallbackWaitTime();
-        // Always wait exactly half of the estimated time until the refill threshold.
-        double halfWaitMinutes = waitMinutes * 0.50;
-        return (long) (halfWaitMinutes * 60 * 1000);
+        // Zufällig zwischen 40 % (inklusive) und 50 % (exklusive).
+        double randomFactor = 0.40 + random.nextDouble() * 0.10;
+        double randomizedWaitMinutes = waitMinutes * randomFactor;
+        return (long) (randomizedWaitMinutes * 60 * 1000);
     }
 
     private long getHumanFallbackWaitTime() {
