@@ -1218,9 +1218,9 @@ public class OverlayService extends AccessibilityService {
         panel.setClickable(true);
         GradientDrawable panelBg = new GradientDrawable(
                 GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{Color.parseColor("#F02A3444"), Color.parseColor("#F018202C")});
+                new int[]{Color.parseColor("#F00B1020"), Color.parseColor("#F0060A12")});
         panelBg.setCornerRadius(dp(20));
-        panelBg.setStroke(dp(1), Color.parseColor("#665B8DEF"));
+        panelBg.setStroke(dp(1), Color.parseColor("#CC8B5CF6"));
         panel.setBackground(panelBg);
         panel.setElevation(dp(10));
 
@@ -1231,7 +1231,8 @@ public class OverlayService extends AccessibilityService {
         header.setTypeface(null, Typeface.BOLD);
         header.setGravity(Gravity.CENTER);
         header.setPadding(dp(8), dp(10), dp(8), dp(10));
-        header.setBackground(roundedBg(Color.parseColor("#FF263B59"), 12));
+        header.setBackground(roundedBgStroke(Color.parseColor("#FF111827"), 12, Color.parseColor("#FF8B5CF6"), 1));
+        header.setLetterSpacing(0.12f);
 
         header.setOnTouchListener(new View.OnTouchListener() {
             float startX, startY;
@@ -1264,11 +1265,15 @@ public class OverlayService extends AccessibilityService {
         tvStatus.setMaxLines(3);
         tvStatus.setMinHeight(dp(48));
         tvStatus.setPadding(dp(6), dp(6), dp(6), dp(6));
-        tvStatus.setBackground(roundedBg(Color.parseColor("#EE202020"), 8));
+        tvStatus.setTextColor(Color.parseColor("#FF67E8F9"));
+        tvStatus.setBackground(roundedBgStroke(Color.parseColor("#FF101827"), 10, Color.parseColor("#FF22D3EE"), 1));
         tvCycle = makeTextView(String.format(Locale.GERMANY, "Zyklus: %d | %.2f GB",
                 cycleCount, currentRefillThreshold));
         tvOcrResult = makeTextView("OCR: --");
+        tvOcrResult.setTextColor(Color.parseColor("#FF67E8F9"));
         tvRate = makeTextView("Rate: 0.04 GB/Min");
+        tvRate.setTextColor(Color.parseColor("#FFC4B5FD"));
+        tvCycle.setTextColor(Color.parseColor("#FFA5B4FC"));
 
         panel.addView(tvStatus);
 
@@ -1304,9 +1309,11 @@ public class OverlayService extends AccessibilityService {
         panel.addView(tvCycle, cycleParams);
 
         btnStartAuto = makeButton("Bot-Ein");
-        btnStartAuto.setBackground(roundedBg(Color.parseColor("#FF2E9D50"), 12));
+        btnStartAuto.setTextColor(Color.parseColor("#FF86EFAC"));
+        btnStartAuto.setBackground(roundedBgStroke(Color.parseColor("#FF10251D"), 12, Color.parseColor("#FF22C55E"), 1));
         btnStopAuto = makeButton("Bot-Aus");
-        btnStopAuto.setBackground(roundedBg(Color.parseColor("#FFD32F2F"), 12));
+        btnStopAuto.setTextColor(Color.parseColor("#FFFCA5A5"));
+        btnStopAuto.setBackground(roundedBgStroke(Color.parseColor("#FF2A1118"), 12, Color.parseColor("#FFFB7185"), 1));
         btnSwipePlace = makeButton("S");
         btnRefillPlace = makeButton("R");
         btnSwipeTest = makeButton("Swipe+OCR Test");
@@ -1316,7 +1323,8 @@ public class OverlayService extends AccessibilityService {
         btnRefillTest = makeButton("R-Test");
         btnCrop = makeButton("✂️ Crop");
         btnClose = makeButton("✖ Schließen");
-        btnClose.setBackground(roundedBg(Color.parseColor("#FFD32F2F"), 12));
+        btnClose.setTextColor(Color.parseColor("#FFFDA4AF"));
+        btnClose.setBackground(roundedBgStroke(Color.parseColor("#FF24111A"), 12, Color.parseColor("#FFFB7185"), 1));
 
         LinearLayout row1 = new LinearLayout(this);
         row1.setOrientation(LinearLayout.HORIZONTAL);
@@ -1634,7 +1642,7 @@ public class OverlayService extends AccessibilityService {
         Button b = new Button(this);
         b.setText(text);
         b.setTextSize(12);
-        b.setTextColor(Color.WHITE);
+        b.setTextColor(Color.parseColor("#FFBAE6FD"));
         b.setAllCaps(false);
         b.setGravity(Gravity.CENTER);
         b.setMinHeight(dp(50));
@@ -1644,7 +1652,7 @@ public class OverlayService extends AccessibilityService {
         b.setClickable(true);
         b.setFocusable(true);
         b.setFilterTouchesWhenObscured(false);
-        b.setBackground(roundedBg(Color.parseColor("#FF356FE8"), 12));
+        b.setBackground(roundedBgStroke(Color.parseColor("#FF111827"), 12, Color.parseColor("#FF38BDF8"), 1));
         b.setElevation(dp(2));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT,
