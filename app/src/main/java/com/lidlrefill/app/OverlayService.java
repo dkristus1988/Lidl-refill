@@ -1037,18 +1037,37 @@ public class OverlayService extends AccessibilityService {
     }
 
     private void calculateAverageConsumption() {
-        double totalConsumption = 0;
-        long totalTimeMinutes = 0;
+        if (volumeHistory.size() < 2 || timeHistory.size() != volumeHistory.size()) {
+            updateRate();
+            return;
+        }
+
+        double totalConsumption = 0.0;
+        long totalElapsedMillis = 0L;
+
         for (int i = 1; i < volumeHistory.size(); i++) {
-            double diff = volumeHistory.get(i - 1) - volumeHistory.get(i);
-            if (diff > 0) {
-                totalConsumption += diff;
-                totalTimeMinutes += (timeHistory.get(i) - timeHistory.get(i - 1)) / 60000;
+            long elapsedMillis = timeHistory.get(i) - timeHistory.get(i - 1);
+            if (elapsedMillis <= 0L) continue;
+
+            // Nur tatsächliche Abnahmen als Verbrauch zählen.
+            // Die verstrichene Zeit jedes gültigen Messintervalls wird
+            // aber berücksichtigt, damit OCR-Schwankungen die Rate
+            // nicht künstlich erhöhen.
+            double decrease = volumeHistory.get(i - 1) - volumeHistory.get(i);
+            if (decrease > 0.0) {
+                totalConsumption += decrease;
+            }
+            totalElapsedMillis += elapsedMillis;
+        }
+
+        if (totalElapsedMillis > 0L) {
+            double elapsedMinutes = totalElapsedMillis / 60000.0;
+            double calculatedRate = totalConsumption / elapsedMinutes;
+            if (Double.isFinite(calculatedRate) && calculatedRate >= 0.0) {
+                averageConsumptionRate = Math.max(calculatedRate, MIN_CONSUMPTION_RATE);
             }
         }
-        if (totalTimeMinutes > 0) {
-            averageConsumptionRate = Math.max(totalConsumption / totalTimeMinutes, MIN_CONSUMPTION_RATE);
-        }
+
         updateRate();
     }
 
