@@ -447,13 +447,7 @@ public class OverlayService extends AccessibilityService {
         cropControls.setPadding(dp(10), dp(8), dp(10), dp(8));
         cropControls.setBackground(roundedBg(Color.parseColor("#E61E1E1E"), 12));
 
-        TextView cropInstruction = new TextView(this);
-        cropInstruction.setText("1. Gewünschten OCR-Bereich mit dem Finger als Rechteck aufziehen.\\n2. Danach auf „Fertig“ tippen, um den Bereich zu speichern.");
-        cropInstruction.setTextColor(Color.WHITE);
-        cropInstruction.setTextSize(12);
-        cropInstruction.setGravity(Gravity.CENTER);
-        cropInstruction.setPadding(dp(4), dp(2), dp(4), dp(6));
-        cropControls.addView(cropInstruction);
+        // Während der Auswahl bleibt nur der Fertig-Button eingeblendet.
 
         Button doneButton = new Button(this);
         doneButton.setText("✅ Fertig");
@@ -1413,15 +1407,7 @@ public class OverlayService extends AccessibilityService {
         placementBar.setPadding(dp(10), dp(8), dp(10), dp(10));
         placementBar.setBackground(roundedBg(Color.parseColor("#E61E1E1E"), 12));
 
-        TextView info = new TextView(this);
-        if (mode == PlacementMode.SWIPE) {
-            info.setText("Swipe-Strich verschieben:\nSenkrechten Balken an die Stelle ziehen,\nwo Pull-to-Refresh gemacht wird.");
-        } else {
-            info.setText("Refill-Marker verschieben:\nKleinen Kreis über den Refill-Button ziehen.");
-        }
-        info.setTextColor(Color.WHITE);
-        info.setTextSize(12);
-        placementBar.addView(info);
+        // Während der Positionierung bleibt nur der Fertig-Button eingeblendet.
 
         Button btnDone = new Button(this);
         btnDone.setText("✅ Fertig");
