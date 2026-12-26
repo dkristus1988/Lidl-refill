@@ -108,6 +108,7 @@ public class OverlayService extends AccessibilityService {
     private String lastOcrText = "";
     private long screenshotTime = 0;
     private double lastDetectedVolume = 0.0;
+    private double currentRefillThreshold = 0.30;
 
     // ============ CROP ============
     private int cropLeft = 0, cropTop = 0, cropRight = 0, cropBottom = 0;
@@ -153,7 +154,8 @@ public class OverlayService extends AccessibilityService {
     private static final long WAIT_OCR_ERROR_MIN = 3 * 60 * 1000;
     private static final long WAIT_OCR_ERROR_MAX = 5 * 60 * 1000;
 
-    private static final double REFILL_THRESHOLD = 0.30;
+    private static final double REFILL_THRESHOLD_MIN = 0.20;
+    private static final double REFILL_THRESHOLD_MAX = 0.40;
     private static final double MIN_CONSUMPTION_RATE = 0.04;
 
     @Override
@@ -161,6 +163,7 @@ public class OverlayService extends AccessibilityService {
         super.onCreate();
         Log.d(TAG, "onCreate");
         initializeResources();
+        chooseNextRefillThreshold();
         createOverlay();
         updateStatus("● Bereit");
     }
@@ -556,6 +559,9 @@ public class OverlayService extends AccessibilityService {
     }
 
     private void performRefillClick() {
+        // Den Schwellenwert für den nächsten Zyklus direkt nach dem
+        // aktuellen Refill neu auslosen und bis zum nächsten Refill beibehalten.
+        chooseNextRefillThreshold();
         if (!refillPlaced) {
             Toast.makeText(this, "⚠️ Bitte zuerst Refill-Position setzen", Toast.LENGTH_SHORT).show();
             return;
@@ -1071,12 +1077,19 @@ public class OverlayService extends AccessibilityService {
         updateRate();
     }
 
+    private void chooseNextRefillThreshold() {
+        currentRefillThreshold = REFILL_THRESHOLD_MIN
+                + random.nextDouble() * (REFILL_THRESHOLD_MAX - REFILL_THRESHOLD_MIN);
+        Log.i(TAG, String.format(java.util.Locale.US,
+                "Neuer Refill-Schwellenwert: %.3f GB", currentRefillThreshold));
+    }
+
     private long calculateDynamicWaitTime() {
         if (averageConsumptionRate <= 0 || !Double.isFinite(averageConsumptionRate)) {
             return getHumanFallbackWaitTime();
         }
 
-        double availableBuffer = lastDetectedVolume - REFILL_THRESHOLD;
+        double availableBuffer = lastDetectedVolume - currentRefillThreshold;
         if (availableBuffer <= 0) return 0L;
 
         // Für jeden gültigen Messwert denselben zufälligen Anteil
@@ -1101,7 +1114,7 @@ public class OverlayService extends AccessibilityService {
     }
 
     private void handleVolumeCheck(double currentVolume) {
-        if (currentVolume <= REFILL_THRESHOLD) {
+        if (currentVolume <= currentRefillThreshold) {
             updateStatus("♻️ Refill wird geklickt...");
             cycleCount++;
             updateCycle();
