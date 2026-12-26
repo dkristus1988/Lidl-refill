@@ -103,7 +103,7 @@ public class OverlayService extends AccessibilityService {
     private boolean isRunning = false;
     private boolean isCropMode = false;
     private boolean cropSet = false;
-    private int cycleCount = 0;
+    private int cycleCount = 1;
     private File lastScreenshotFile = null;
     private String lastOcrText = "";
     private long screenshotTime = 0;
@@ -155,7 +155,7 @@ public class OverlayService extends AccessibilityService {
     private static final long WAIT_OCR_ERROR_MAX = 5 * 60 * 1000;
 
     private static final double REFILL_THRESHOLD_MIN = 0.20;
-    private static final double REFILL_THRESHOLD_MAX = 0.40;
+    private static final double REFILL_THRESHOLD_MAX = 0.50;
     private static final double MIN_CONSUMPTION_RATE = 0.04;
 
     @Override
@@ -559,9 +559,6 @@ public class OverlayService extends AccessibilityService {
     }
 
     private void performRefillClick() {
-        // Den Schwellenwert für den nächsten Zyklus direkt nach dem
-        // aktuellen Refill neu auslosen und bis zum nächsten Refill beibehalten.
-        chooseNextRefillThreshold();
         if (!refillPlaced) {
             Toast.makeText(this, "⚠️ Bitte zuerst Refill-Position setzen", Toast.LENGTH_SHORT).show();
             return;
@@ -587,10 +584,10 @@ public class OverlayService extends AccessibilityService {
         dispatchGesture(gesture, new GestureResultCallback() {
             @Override public void onCompleted(GestureDescription g) {
                 updateStatus("♻️ Refill geklickt");
-                startCountdownThread(WAIT_AFTER_REFILL_CLICK, OverlayService.this::performSwipe);
+                startNextCycleAfterRefill();
             }
             @Override public void onCancelled(GestureDescription g) {
-                startCountdownThread(WAIT_AFTER_REFILL_CLICK, OverlayService.this::performSwipe);
+                startNextCycleAfterRefill();
             }
         }, handler);
     }
@@ -1077,6 +1074,13 @@ public class OverlayService extends AccessibilityService {
         updateRate();
     }
 
+    private void startNextCycleAfterRefill() {
+        cycleCount++;
+        chooseNextRefillThreshold();
+        updateCycle();
+        startCountdownThread(WAIT_AFTER_REFILL_CLICK, OverlayService.this::performSwipe);
+    }
+
     private void chooseNextRefillThreshold() {
         currentRefillThreshold = REFILL_THRESHOLD_MIN
                 + random.nextDouble() * (REFILL_THRESHOLD_MAX - REFILL_THRESHOLD_MIN);
@@ -1265,7 +1269,8 @@ public class OverlayService extends AccessibilityService {
         tvStatus.setMinHeight(dp(48));
         tvStatus.setPadding(dp(6), dp(6), dp(6), dp(6));
         tvStatus.setBackground(roundedBg(Color.parseColor("#EE202020"), 8));
-        tvCycle = makeTextView("Zyklus: 0");
+        tvCycle = makeTextView(String.format(Locale.GERMANY, "Zyklus: %d | %.2f GB",
+                cycleCount, currentRefillThreshold));
         tvOcrResult = makeTextView("OCR: --");
         tvRate = makeTextView("Rate: 0.04 GB/Min");
 
@@ -1700,7 +1705,10 @@ public class OverlayService extends AccessibilityService {
     }
 
     private void updateCycle() {
-        if (tvCycle != null) tvCycle.setText("Zyklus: " + cycleCount);
+        if (tvCycle != null) {
+            tvCycle.setText(String.format(Locale.GERMANY, "Zyklus: %d | %.2f GB",
+                    cycleCount, currentRefillThreshold));
+        }
     }
 
     private void updateOcrResult(String text) {
