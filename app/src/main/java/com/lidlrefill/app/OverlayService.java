@@ -299,7 +299,9 @@ public class OverlayService extends AccessibilityService {
         isCropMode = true;
         isDrawingCrop = false;
         cropFrameVisible = false;
-        if (panel != null) panel.setVisibility(View.GONE);
+        // Das komplette Haupt-Overlay ausblenden; die Crop-Auswahl läuft
+        // als separates Fenster weiter und bleibt dadurch bedienbar.
+        if (floatingView != null) floatingView.setVisibility(View.GONE);
         Toast.makeText(this, "✂️ Ziehe das OCR-Rechteck auf und tippe danach auf Fertig.", Toast.LENGTH_LONG).show();
         createCropOverlay();
     }
@@ -332,6 +334,7 @@ public class OverlayService extends AccessibilityService {
         }
         cropAutoCloseHandler.removeCallbacksAndMessages(null);
         cropAutoCloseRunnable = null;
+        if (floatingView != null) floatingView.setVisibility(View.VISIBLE);
         if (panel != null) panel.setVisibility(View.VISIBLE);
         updateStatus("● Crop-Modus beendet");
     }
@@ -482,6 +485,7 @@ public class OverlayService extends AccessibilityService {
         } catch (Exception e) {
             isCropMode = false;
             cropOverlayView = null;
+            if (floatingView != null) floatingView.setVisibility(View.VISIBLE);
             if (panel != null) panel.setVisibility(View.VISIBLE);
             Log.e(TAG, "Crop-Overlay konnte nicht geöffnet werden", e);
         }
